@@ -94,4 +94,6 @@ Each session of `GET /api/sessions` carries:
 
 `POST /api/fs/kinds {paths}` tells which of up to 256 absolute paths exist, for clients linking paths named in a discussion: it answers `{entries}`, one per path in order, `{kind, path}` (`kind` `file` or `dir`, `path` resolved as the explorer shows it) or null when the path is missing, relative or unreadable. More paths answer 400 `too_many_paths`.
 
+`POST /api/fs/reveal {path}` opens the server machine's file manager on an absolute path: a folder opened, a file selected in its folder. It answers 204, or 404 when the path is missing.
+
 REST errors answer `{"error": code}` with their status.

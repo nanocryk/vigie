@@ -38,6 +38,7 @@ import {
   pruneSessionTabs,
   downloadUrl,
   rawUrl,
+  revealPath,
   selectTab,
   sessionPlaces,
   stepAttachment,
@@ -164,6 +165,24 @@ const EyeIcon = ({ className }: { className?: string }) => (
   <Icon className={className}>
     <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
     <circle cx="12" cy="12" r="3" />
+  </Icon>
+);
+
+const CopyIcon = ({ className }: { className?: string }) => (
+  <Icon className={className}>
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+  </Icon>
+);
+const RevealIcon = ({ className }: { className?: string }) => (
+  <Icon className={className}>
+    <path d="M21 11V9a2 2 0 0 0-2-2h-8L9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h6" />
+    <path d="M15 14h6v6M21 14l-7 7" />
+  </Icon>
+);
+const CheckIcon = ({ className }: { className?: string }) => (
+  <Icon className={className}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
   </Icon>
 );
 
@@ -1033,6 +1052,74 @@ function useSlide(canStep: (step: Step) => boolean, onStep: (step: Step) => void
 const STEP_BUTTON =
   "flex size-7 items-center justify-center rounded-[5px] text-base hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent";
 
+const OUTCOME_MS = 1500;
+
+/** An icon button running `action`, showing a check or a cross for a moment after. */
+function ActionButton({
+  label,
+  icon,
+  action,
+}: {
+  label: string;
+  icon: ReactNode;
+  action: () => Promise<void>;
+}) {
+  const [outcome, setOutcome] = useState<{ ok: boolean; title: string } | null>(null);
+  useEffect(() => {
+    if (outcome === null) return;
+    const timer = setTimeout(() => setOutcome(null), OUTCOME_MS);
+    return () => clearTimeout(timer);
+  }, [outcome]);
+  const run = () => {
+    action().then(
+      () => setOutcome({ ok: true, title: label }),
+      (err: unknown) => setOutcome({ ok: false, title: `${label}: ${errorMessage(err)}` }),
+    );
+  };
+  return (
+    <button
+      type="button"
+      onClick={run}
+      aria-label={label}
+      title={outcome?.title ?? label}
+      className={`${STEP_BUTTON} text-muted-foreground hover:text-foreground`}
+    >
+      {outcome === null ? (
+        icon
+      ) : outcome.ok ? (
+        <CheckIcon className="size-4 text-git-added" />
+      ) : (
+        <CloseIcon className="size-4 text-destructive" />
+      )}
+    </button>
+  );
+}
+
+async function copyText(text: string): Promise<void> {
+  // Undefined outside secure contexts, whatever the DOM types say.
+  const clipboard: Clipboard | undefined = navigator.clipboard;
+  if (clipboard === undefined) throw new Error("no clipboard on this connection");
+  await clipboard.writeText(text);
+}
+
+/** Copy path and Open in file manager, for a folder or a file. */
+function PathActions({ path }: { path: string }) {
+  return (
+    <div className="flex shrink-0 items-center">
+      <ActionButton
+        label="Copy path"
+        icon={<CopyIcon className="size-4" />}
+        action={() => copyText(path)}
+      />
+      <ActionButton
+        label="Open in file manager"
+        icon={<RevealIcon className="size-4" />}
+        action={() => revealPath(path)}
+      />
+    </div>
+  );
+}
+
 function FileViewer({
   path,
   line,
@@ -1205,6 +1292,7 @@ function FileViewer({
               })}
             </div>
           )}
+          <PathActions path={path} />
           <a
             href={downloadUrl(path)}
             download={folderName(path)}
@@ -1481,8 +1569,11 @@ export function Explorer({ client }: { client: Client }) {
           </div>
         </div>
         {view === "folder" && (
-          <div className={PANEL}>
-            <Breadcrumb folder={folder} go={go} />
+          <div className={`${PANEL} flex items-center gap-2`}>
+            <div className="min-w-0 flex-1">
+              <Breadcrumb folder={folder} go={go} />
+            </div>
+            {folder !== null && <PathActions path={folder} />}
           </div>
         )}
       </div>

@@ -201,6 +201,7 @@ A web app reachable from a phone that drives Claude Code headlessly on the host 
 - The system back button goes up a level: it closes the open file, then goes to the parent folder, then from a drive root to Places; from Places it leaves the explorer. A file opened from an attachment chip is the exception: back returns to the discussion, until the user moves inside the explorer. The top bar's Home icon leaves it at once. A tab reopens as it was left.
 - A folder lists subfolders then files, case-insensitively, each with its modification time, and files with their size. Dotfiles are hidden behind a toggle persisted per device. A breadcrumb leads back up; every segment is tappable.
 - New folder: a name typed in place in the list; separators, `..` and existing names are refused.
+- Copy path and Open in file manager buttons, beside the breadcrumb for the current folder and in the file viewer's bar for the open file. Open in file manager opens the system's file manager on the machine running vigie: the folder itself, or the file's folder with the file selected.
 - File viewer: text highlighted by language, up to 2 MiB (marked truncated beyond), with a rendered and raw toggle for Markdown; images (png, jpg, gif, webp, avif, bmp, ico, up to 16 MiB) fitted to the screen with their dimensions and size. Other files show that they cannot be displayed.
 
 ## Diff view

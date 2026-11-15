@@ -4,6 +4,7 @@
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use axum::{
     Json,
@@ -343,6 +344,52 @@ pub fn make_dir(parent: &str, name: &str) -> Result<String, FsError> {
     Ok(display_path(&path))
 }
 
+#[cfg(windows)]
+fn file_manager(path: &Path, kind: EntryKind) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new("explorer.exe");
+    match kind {
+        EntryKind::Dir => command.arg(path),
+        // Explorer reads its own command line: the quoted path must follow `/select,` directly.
+        EntryKind::File => command.raw_arg(format!("/select,\"{}\"", path.display())),
+    };
+    command
+}
+
+#[cfg(target_os = "macos")]
+fn file_manager(path: &Path, kind: EntryKind) -> Command {
+    let mut command = Command::new("open");
+    if kind == EntryKind::File {
+        command.arg("-R");
+    }
+    command.arg(path);
+    command
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn file_manager(path: &Path, kind: EntryKind) -> Command {
+    let mut command = Command::new("xdg-open");
+    match (kind, path.parent()) {
+        (EntryKind::File, Some(parent)) => command.arg(parent),
+        _ => command.arg(path),
+    };
+    command
+}
+
+/// Opens the system file manager on `raw`: a folder opened, a file selected in its folder.
+pub fn reveal(raw: &str) -> Result<(), FsError> {
+    let path = PathBuf::from(display_path(&canonical(raw)?));
+    let kind = if std::fs::metadata(&path)?.is_dir() {
+        EntryKind::Dir
+    } else {
+        EntryKind::File
+    };
+    let mut child = file_manager(&path, kind).spawn()?;
+    // Reaped aside: an opener may stay up as long as its window does.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// Runs filesystem work off the async runtime, as every route does.
 pub async fn blocking<T, E>(work: impl FnOnce() -> Result<T, E> + Send + 'static) -> Result<T, E>
 where
@@ -538,6 +585,11 @@ pub struct MakeDir {
 pub async fn mkdir_route(Json(request): Json<MakeDir>) -> Result<Response, FsError> {
     let path = blocking(move || make_dir(&request.parent, &request.name)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "path": path }))).into_response())
+}
+
+pub async fn reveal_route(Json(request): Json<PathQuery>) -> Result<StatusCode, FsError> {
+    blocking(move || reveal(&request.path)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

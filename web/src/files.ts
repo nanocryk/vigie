@@ -260,6 +260,16 @@ export async function makeFolder(parent: string, name: string): Promise<string> 
   return str(record(await response.json(), "mkdir"), "path", "mkdir");
 }
 
+/** Opens the server machine's file manager on `path`, a file selected in its folder. */
+export async function revealPath(path: string): Promise<void> {
+  const response = await fetch("api/fs/reveal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  await check(response);
+}
+
 // ---- Paths ----
 
 export function isWindowsPath(path: string): boolean {

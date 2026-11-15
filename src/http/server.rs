@@ -127,6 +127,7 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/fs/hash", get(files::hash_route))
         .route("/api/fs/kinds", post(files::kinds_route))
         .route("/api/fs/mkdir", post(files::mkdir_route))
+        .route("/api/fs/reveal", post(files::reveal_route))
         .route("/api/git/root", get(git::root_route))
         .route("/api/git/diff", get(git::diff_route))
         .route("/api/git/status", get(git::status_route))
@@ -277,6 +278,7 @@ mod auth_gate_tests {
             (Method::GET, "/api/fs/hash"),
             (Method::POST, "/api/fs/kinds"),
             (Method::POST, "/api/fs/mkdir"),
+            (Method::POST, "/api/fs/reveal"),
             (Method::GET, "/api/git/root"),
             (Method::GET, "/api/git/diff"),
             (Method::GET, "/api/git/status"),
