@@ -342,7 +342,10 @@ async fn permissions_deny_and_question_answer() {
         resolved,
         HostEvent::AskResolved {
             request_id: request_id.clone(),
-            resolution: Resolution::Answered { answer: deny },
+            resolution: Resolution::Answered {
+                answer: deny,
+                by: None,
+            },
         }
     );
     assert!(
@@ -885,7 +888,10 @@ async fn an_allow_note_follows_as_a_queued_user_message() {
         resolved,
         HostEvent::AskResolved {
             request_id: "cli-1".into(),
-            resolution: Resolution::Answered { answer: allow },
+            resolution: Resolution::Answered {
+                answer: allow,
+                by: None,
+            },
         }
     );
     let sent = harness
@@ -1318,7 +1324,8 @@ async fn a_folder_grant_allows_the_queued_reads_it_covers() {
         (
             "cli-4".to_string(),
             Resolution::Answered {
-                answer: allow(None)
+                answer: allow(None),
+                by: None,
             }
         ),
         "resolved as a plain allow, as if tapped"

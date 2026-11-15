@@ -16,7 +16,7 @@ use super::actor::{Actor, Command, Views};
 use super::agents::{AgentState, AgentView};
 use super::attachments;
 use super::background::BackgroundView;
-use super::events::{Answer, Event, StopReason};
+use super::events::{Answer, Answerer, Event, StopReason};
 use crate::claude::child::{self, Child, Effort, Launch, ModelSettings, Program};
 use crate::claude::protocol::{
     AppliedSettings, ContextUsageResponse, GetUsageResponse, HostRequest, InterruptResponse,
@@ -273,10 +273,21 @@ impl Session {
     }
 
     pub async fn answer(&self, request_id: impl Into<String>, answer: Answer) -> Result<()> {
+        self.answer_by(request_id, answer, None).await
+    }
+
+    /// Like `answer`, recording `by` as the client that sent it.
+    pub async fn answer_by(
+        &self,
+        request_id: impl Into<String>,
+        answer: Answer,
+        by: Option<Answerer>,
+    ) -> Result<()> {
         let request_id = request_id.into();
         self.call(|reply| Command::Answer {
             request_id,
             answer,
+            by,
             reply,
         })
         .await

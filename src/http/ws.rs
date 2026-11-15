@@ -25,7 +25,7 @@ use crate::http::auth::{Auth, AuthedDevice};
 use crate::http::wire::{Action, ClientMessage, Command, ServerMessage, Subscription, WireEvent};
 use crate::session::attachments;
 use crate::session::manager::{ColdCheck, SessionManager};
-use crate::session::{Event, EventBody, HostEvent, Session};
+use crate::session::{Answerer, Event, EventBody, HostEvent, Session};
 use crate::store::HeldEdit;
 
 /// Stored events read per history query.
@@ -52,12 +52,19 @@ pub async fn handler(
         warn!(ip = %peer.ip(), %origin, "ws upgrade origin not in allowlist");
         return (StatusCode::FORBIDDEN, "bad origin").into_response();
     }
-    info!(device = ?device.label, ip = %peer.ip(), "ws connected");
+    let connection = Uuid::new_v4();
+    info!(device = ?device.label, ip = %peer.ip(), %connection, "ws connected");
     let manager = state.manager.clone();
     let auth = Arc::clone(&state.auth);
     ws.on_upgrade(move |socket| async move {
         let label = device.label.clone();
-        if let Err(err) = run(socket, manager, auth, device).await {
+        let answerer = Answerer {
+            device: device.id.clone(),
+            label: device.label.clone(),
+            ip: peer.ip(),
+            connection,
+        };
+        if let Err(err) = run(socket, manager, auth, device, answerer).await {
             debug!("ws ended: {err:#}");
         }
         info!(device = ?label, "ws disconnected");
@@ -69,6 +76,7 @@ async fn run(
     manager: SessionManager,
     auth: Arc<Auth>,
     device: AuthedDevice,
+    answerer: Answerer,
 ) -> Result<()> {
     let _online = auth.track_connection(&device.id);
     let (out, mut outgoing) = mpsc::channel(OUTGOING_CAPACITY);
@@ -76,7 +84,8 @@ async fn run(
         manager: manager.clone(),
         out,
         subscriptions: HashMap::new(),
-        viewer: Uuid::new_v4(),
+        viewer: answerer.connection,
+        answerer,
     };
     let mut devices = auth.subscribe_changes();
     let mut changes = manager.subscribe_changes();
@@ -155,6 +164,8 @@ struct Connection {
     subscriptions: HashMap<Uuid, JoinHandle<()>>,
     /// This connection's key in the manager's presence registry.
     viewer: Uuid,
+    /// Recorded on the answers this connection sends.
+    answerer: Answerer,
 }
 
 impl Connection {
@@ -175,9 +186,10 @@ impl Connection {
             ClientMessage::Command(command) => {
                 let manager = self.manager.clone();
                 let out = self.out.clone();
+                let answerer = self.answerer.clone();
                 tokio::spawn(async move {
                     let client_id = command.client_id.clone();
-                    let result = execute(&manager, command).await;
+                    let result = execute(&manager, command, answerer).await;
                     let _ = out
                         .send(ServerMessage::Ack {
                             client_id,
@@ -257,7 +269,7 @@ fn cold_check(rewarm: bool) -> ColdCheck {
     }
 }
 
-async fn execute(manager: &SessionManager, command: Command) -> Result<()> {
+async fn execute(manager: &SessionManager, command: Command, answerer: Answerer) -> Result<()> {
     let Command {
         session,
         client_id,
@@ -346,7 +358,7 @@ async fn execute(manager: &SessionManager, command: Command) -> Result<()> {
             }
             running(manager, session)
                 .await?
-                .answer(request_id, answer)
+                .answer_by(request_id, answer, Some(answerer))
                 .await
         }
         Action::SetPermissionMode { mode } => manager.set_permission_mode(session, mode).await,

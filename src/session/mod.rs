@@ -26,7 +26,7 @@ pub mod server_restart;
 
 pub use activity::{Activity, ActivityTracker, LiveStatus};
 pub use events::{
-    Answer, CommandInfo, Event, EventBody, GateFailure, HostEvent, Line, ModelChoice, Resolution,
-    RestartMode, StopReason,
+    Answer, Answerer, CommandInfo, Event, EventBody, GateFailure, HostEvent, Line, ModelChoice,
+    Resolution, RestartMode, StopReason,
 };
 pub use handle::{Config, Session};

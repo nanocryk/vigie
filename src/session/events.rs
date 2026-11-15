@@ -1,11 +1,13 @@
 //! The events a session emits, and the answers and outcomes they carry.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use super::agents::RelayOutcome;
 use super::danger::Danger;
@@ -293,13 +295,24 @@ pub enum Answer {
 pub enum Resolution {
     Answered {
         answer: Answer,
+        /// The client that sent the answer; none for an answer from inside the server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<Answerer>,
     },
     /// The CLI withdrew the ask with `control_cancel_request`.
     Cancelled,
     /// Unanswered at its `deny_at`: the host denied it with `message`.
-    TimedOut {
-        message: String,
-    },
+    TimedOut { message: String },
+}
+
+/// Who sent an answer: a paired device, over one WebSocket connection.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Answerer {
+    pub device: String,
+    pub label: String,
+    pub ip: IpAddr,
+    /// One per open tab; also logged at `ws connected`.
+    pub connection: Uuid,
 }
 
 /// Why a live child was stopped.

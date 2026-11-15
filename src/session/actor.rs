@@ -18,8 +18,8 @@ use super::agents::{self, AgentState, AgentTracker, AgentView, Relay, RelayFilte
 use super::background::{BackgroundTracker, BackgroundView};
 use super::danger::Danger;
 use super::events::{
-    Answer, CommandInfo, Event, EventBody, GateFailure, HostEvent, Line, ModelChoice, Resolution,
-    StopReason,
+    Answer, Answerer, CommandInfo, Event, EventBody, GateFailure, HostEvent, Line, ModelChoice,
+    Resolution, StopReason,
 };
 use super::fanout::{self, FanoutGate, FanoutOffer, Remember};
 use super::gauges::{self, FIVE_MINUTE_TTL_SECS, MainRequest};
@@ -66,6 +66,7 @@ pub enum Command {
     Answer {
         request_id: String,
         answer: Answer,
+        by: Option<Answerer>,
         reply: oneshot::Sender<Result<()>>,
     },
     Relay {
@@ -766,9 +767,10 @@ impl Actor {
             Command::Answer {
                 request_id,
                 answer,
+                by,
                 reply,
             } => {
-                let _ = reply.send(self.answer(request_id, answer).await);
+                let _ = reply.send(self.answer(request_id, answer, by).await);
             }
             Command::Relay {
                 task_id,
@@ -859,11 +861,16 @@ impl Actor {
     /// Answers one ask. An allow granting a file, a folder or accept edits also
     /// allows the queued asks the grant covers, as a plain allow each: the CLI
     /// asked them before it had the grant.
-    async fn answer(&mut self, request_id: String, answer: Answer) -> Result<()> {
+    async fn answer(
+        &mut self,
+        request_id: String,
+        answer: Answer,
+        by: Option<Answerer>,
+    ) -> Result<()> {
         let granted = self
             .ask_index(&request_id)
             .and_then(|index| Granted::of(&answer, &self.asks[index].request, &self.cwd));
-        self.answer_one(request_id, answer).await?;
+        self.answer_one(request_id, answer, by.clone()).await?;
         let Some(granted) = granted else {
             return Ok(());
         };
@@ -882,12 +889,17 @@ impl Actor {
                 always_for_file: false,
                 for_session: false,
             };
-            self.answer_one(request_id, allow).await?;
+            self.answer_one(request_id, allow, by.clone()).await?;
         }
         Ok(())
     }
 
-    async fn answer_one(&mut self, request_id: String, answer: Answer) -> Result<()> {
+    async fn answer_one(
+        &mut self,
+        request_id: String,
+        answer: Answer,
+        by: Option<Answerer>,
+    ) -> Result<()> {
         let index = self
             .ask_index(&request_id)
             .ok_or_else(|| anyhow!("no pending ask {request_id}"))?;
@@ -947,7 +959,7 @@ impl Actor {
         };
         let resolved = self.emit(EventBody::Host(HostEvent::AskResolved {
             request_id,
-            resolution: Resolution::Answered { answer },
+            resolution: Resolution::Answered { answer, by },
         }));
         if ask.request.tool_name == tools::BASH
             && let Some(bash_answer) = bash_answer

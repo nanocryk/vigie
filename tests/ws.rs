@@ -650,6 +650,16 @@ async fn two_clients_share_a_session_and_its_asks() {
         let payload = &client.events[resolved].payload;
         assert_eq!(payload["request_id"], "ask-1");
         assert_eq!(payload["resolution"]["answer"]["kind"], "allow");
+        let by = &payload["resolution"]["by"];
+        assert!(by["device"].is_string() && by["label"].is_string());
+        assert!(
+            by["ip"]
+                .as_str()
+                .unwrap()
+                .parse::<std::net::IpAddr>()
+                .is_ok()
+        );
+        assert!(by["connection"].as_str().unwrap().parse::<Uuid>().is_ok());
         client.until(|event| result_line(event, "success")).await;
     }
 

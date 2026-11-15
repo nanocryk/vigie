@@ -20,6 +20,7 @@ import {
   HISTORY_READ_TOOL,
   HISTORY_SEARCH_TOOL,
   type PendingAsk,
+  RESTART_SESSION_TOOL,
   askSummary,
   denyCountdown,
   hiddenCount,
@@ -357,6 +358,7 @@ function CardFrame({
   queued,
   scroll = "frame",
   holdsInput,
+  tone = "plain",
   children,
 }: {
   /** Null when the children draw their own header. */
@@ -366,6 +368,8 @@ function CardFrame({
   scroll?: "frame" | "content";
   /** Something was picked or typed: a cold cache would put it behind the cold-cache choice. */
   holdsInput: boolean;
+  /** `restart`: the restart banner's color, so a session restart stands out from other asks. */
+  tone?: "plain" | "restart";
   children: ReactNode;
 }) {
   const goTo = useContext(GoToAgent);
@@ -373,7 +377,7 @@ function CardFrame({
   const deadline = useContext(MainDeadline);
   return (
     <section
-      className={`flex max-h-[50%] shrink-0 flex-col border-t-2 border-primary/40 bg-card px-3 py-3 ${scroll === "frame" ? "overflow-y-auto" : "overflow-hidden"}`}
+      className={`flex max-h-[50%] shrink-0 flex-col border-t-2 border-primary/40 px-3 py-3 ${tone === "restart" ? "bg-primary text-primary-foreground" : "bg-card"} ${scroll === "frame" ? "overflow-y-auto" : "overflow-hidden"}`}
     >
       {/* Shrinking only for `content`: in `frame` it would clip the bottom instead of scrolling. */}
       <div
@@ -668,6 +672,7 @@ function ApprovalCard({
       queued={0}
       scroll={isPlan ? "content" : "frame"}
       holdsInput={approvalHoldsInput(input)}
+      tone={ask.toolName === RESTART_SESSION_TOOL ? "restart" : "plain"}
     >
       {/* Keyed by the ask and the choices: another ask or another grant means a fresh gesture. */}
       <Swipe
