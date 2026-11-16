@@ -38,10 +38,16 @@ const BUTTON_STYLE: Record<Side, string> = {
   right: "bg-swipe-accept-strong text-card",
 };
 
-const UNDECIDED = "var(--swipe-undecided)";
+export type SwipeTone = "plain" | "restart";
 
-/** Panel fill: undecided yellow at rest, toward the side color while dragging, then the sweep back to undecided once armed. */
-function background(view: SwipeView): string {
+/** `restart`: blue, so a session restart stands out from other asks. */
+const UNDECIDED: Record<SwipeTone, string> = {
+  plain: "var(--swipe-undecided)",
+  restart: "var(--swipe-undecided-restart)",
+};
+
+/** Panel fill: undecided at rest, toward the side color while dragging, then the sweep back to undecided once armed. */
+function background(view: SwipeView, undecided: string): string {
   if (view.fired !== null) return LATCHED[view.fired];
   let base: string;
   if (view.dragging) {
@@ -49,19 +55,19 @@ function background(view: SwipeView): string {
     if (Math.abs(view.lean) >= 1) {
       base = LATCHED[leanSide];
     } else {
-      const from = view.armed === null ? UNDECIDED : LATCHED[view.armed.side];
+      const from = view.armed === null ? undecided : LATCHED[view.armed.side];
       const share = Math.round(Math.abs(view.lean) * 100);
       base = `color-mix(in oklch, ${FILL[leanSide]} ${share}%, ${from})`;
     }
   } else if (view.armed !== null) {
     base = LATCHED[view.armed.side];
   } else {
-    return UNDECIDED;
+    return undecided;
   }
   if (view.armed === null) return base;
   const neutral = view.armed.elapsed * 100;
   const direction = view.armed.side === "right" ? "to right" : "to left";
-  return `linear-gradient(${direction}, ${UNDECIDED} ${neutral}%, ${base} ${neutral}%)`;
+  return `linear-gradient(${direction}, ${undecided} ${neutral}%, ${base} ${neutral}%)`;
 }
 
 /**
@@ -168,6 +174,7 @@ export interface SwipeProps {
   onConfirm: (side: Side) => void;
   /** Shown immediately left of the right button. */
   beforeRight?: ReactNode;
+  tone?: SwipeTone;
   children: ReactNode;
 }
 
@@ -176,7 +183,14 @@ export interface SwipeProps {
  * allows it for a choice that is not dangerous), or by the buttons under it.
  * Remount it (new `key`) to start over.
  */
-export function Swipe({ labels, dangerous, onConfirm, beforeRight, children }: SwipeProps) {
+export function Swipe({
+  labels,
+  dangerous,
+  onConfirm,
+  beforeRight,
+  tone = "plain",
+  children,
+}: SwipeProps) {
   const { safeAsk } = useSwipePrefs();
   const swipes = !dangerous && safeAsk === "one" ? 1 : 2;
   const { surface, view, press } = useSwipe(
@@ -205,7 +219,7 @@ export function Swipe({ labels, dangerous, onConfirm, beforeRight, children }: S
         // touch-action only reaches down to the nearest scroll container, so inner
         // scroll boxes (a long plan) need pan-y too or the browser takes the swipe.
         className="relative flex min-h-0 touch-pan-y flex-col overflow-hidden rounded-[5px] border select-none [&_*]:touch-pan-y"
-        style={{ background: background(view) }}
+        style={{ background: background(view, UNDECIDED[tone]) }}
       >
         <div
           className="flex min-h-0 flex-col p-2"
