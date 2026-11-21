@@ -819,6 +819,8 @@ export function parseSharedCatalog(raw: unknown, label: string): SharedCatalog {
 
 export interface HistoryMessage {
   role: "user" | "claude";
+  /** Claude's prose before a tool call, shown muted. */
+  narration: boolean;
   time: string;
   text: string;
 }
@@ -838,6 +840,7 @@ export function parseHistoryHit(raw: unknown, label: string): HistoryHit {
     const fields = record(message, `${label}.message`);
     parsed = {
       role: role(fields, `${label}.message`),
+      narration: bool(fields, "narration", `${label}.message`),
       time: str(fields, "time", `${label}.message`),
       text: str(fields, "text", `${label}.message`),
     };
@@ -860,6 +863,8 @@ export interface SearchHit {
   seq: number;
   time: string;
   role: "user" | "claude";
+  /** Claude's prose before a tool call, shown muted. */
+  narration: boolean;
   /** One line of the message, from a little before the first word. */
   snippet: string;
 }
@@ -886,6 +891,7 @@ export function parseSearchPage(raw: unknown, label: string): SearchPage {
         seq: num(hit, "seq", hitLabel),
         time: str(hit, "time", hitLabel),
         role: role(hit, hitLabel),
+        narration: bool(hit, "narration", hitLabel),
         snippet: str(hit, "snippet", hitLabel),
       };
     }),
@@ -919,6 +925,7 @@ export function parseAround(raw: unknown, label: string): Around {
         seq: num(message, "seq", messageLabel),
         time: str(message, "time", messageLabel),
         role: role(message, messageLabel),
+        narration: bool(message, "narration", messageLabel),
         text: str(message, "text", messageLabel),
       };
     }),

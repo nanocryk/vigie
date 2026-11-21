@@ -211,8 +211,8 @@ impl Store {
                  WHERE id = ?1",
                 params![id, seq, time, permission_mode, conversation],
             )?;
-            if let Some((role, text)) = history_message {
-                messages::record(connection, &id, seq, &time, role, text)?;
+            if let Some((role, voice, text)) = history_message {
+                messages::record(connection, &id, seq, &time, role, voice, text)?;
             }
             if let Some(gauge) = gauge {
                 gauge.apply(connection, &id, &time)?;

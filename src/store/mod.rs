@@ -30,14 +30,14 @@ pub use bash_asks::{BashAnswer, BashAsk, BashAskFilter, Denial};
 pub use catalog::SharedCatalog;
 pub use events::{EventKind, PageStart, StoredEvent};
 pub use held::{HeldEdit, HeldMessage, HeldMode};
-pub use messages::{MessageQuery, Role, SNIPPET_CHARS, StoredMessage, snippet};
+pub use messages::{MessageQuery, Role, SNIPPET_CHARS, StoredMessage, Voice, snippet};
 pub use samples::UsageSample;
 pub use sessions::{SessionRow, SessionState, Unread};
 
 use crate::{state_dir, usage};
 
 /// Applied in order; `PRAGMA user_version` counts the ones already applied.
-const MIGRATIONS: [&str; 23] = [
+const MIGRATIONS: [&str; 24] = [
     r#"
 CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
@@ -186,6 +186,7 @@ CREATE INDEX held_messages_by_session ON held_messages (session_id, position);
     bash_asks::FILTERS_MIGRATION,
     messages::MIGRATION,
     messages::SYNTHETIC_MIGRATION,
+    messages::NARRATION_MIGRATION,
 ];
 
 /// Jobs the writer thread folds into one transaction at most.
@@ -314,10 +315,13 @@ pub fn migrate(connection: &Connection) -> Result<()> {
             MIGRATIONS.len()
         );
     }
+    // A history table created by this run is filled once its last column exists.
+    let mut history_created = false;
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(version) {
         let transaction = connection.unchecked_transaction()?;
         transaction.execute_batch(sql)?;
-        if *sql == messages::MIGRATION {
+        history_created |= *sql == messages::MIGRATION;
+        if history_created && *sql == messages::NARRATION_MIGRATION {
             messages::backfill(&transaction)?;
         }
         transaction.pragma_update(None, "user_version", index + 1)?;

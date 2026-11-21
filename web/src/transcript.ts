@@ -133,7 +133,14 @@ type ItemBody =
       /** Content hash of each attached path when attached; absent when none. */
       attachmentHashes?: Readonly<Record<string, string>>;
     }
-  | { kind: "thinking"; key: string; text: string }
+  | {
+      kind: "thinking";
+      key: string;
+      /** Id of the Claude message holding it; null when not reported. */
+      messageId: string | null;
+      /** Narration when not empty: Claude's prose before a tool call. */
+      text: string;
+    }
   | {
       kind: "tool";
       key: string;
@@ -295,10 +302,11 @@ export function askContext(state: TranscriptState, toolUseId: string): string | 
     if (call.messageId === null) return null;
     for (let index = at - 1; index >= 0; index -= 1) {
       const item = items[index];
-      if (item?.kind === "thinking") continue;
-      if (item?.kind !== "claude" && item?.kind !== "tool") return null;
+      if (item?.kind !== "claude" && item?.kind !== "tool" && item?.kind !== "thinking") {
+        return null;
+      }
       if (item.messageId !== call.messageId) return null;
-      if (item.kind !== "claude" || item.hidden === true) continue;
+      if (item.kind === "tool" || item.hidden === true) continue;
       const text = item.text.trim();
       if (text !== "") return text;
     }
@@ -1529,7 +1537,7 @@ class Draft {
           return;
         }
         case "thinking":
-          this.add({ kind: "thinking", key: blockKey, text: block.thinking });
+          this.add({ kind: "thinking", key: blockKey, messageId, text: block.thinking });
           return;
         case "tool_use":
           if (AGENT_TOOLS.has(block.name)) {

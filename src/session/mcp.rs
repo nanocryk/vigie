@@ -559,6 +559,8 @@ const READ_MAX_EXCHANGES: u32 = 5;
 const READ_CHARS: usize = 2000;
 /// Messages around the hit only give context, so they are cut sooner.
 const CONTEXT_CHARS: usize = 600;
+const NARRATION_NOTE: &str = "`claude (narration)` is prose Claude wrote before a tool call, \
+    which the user saw muted, not as a reply.";
 
 async fn history_search(
     arguments: &Value,
@@ -626,7 +628,8 @@ async fn history_search(
     }
     let mut lines = vec![format!(
         "Hits {}-{end} of {total} for {query:?} in {scope}, newest first, grouped by session. \
-         A hit: seq, date, who spoke, snippet. `history_read` gives the exchanges around one.",
+         A hit: seq, date, who spoke, snippet. {NARRATION_NOTE} `history_read` gives the \
+         exchanges around one.",
         offset + 1
     )];
     for (session, group) in groups {
@@ -638,7 +641,7 @@ async fn history_search(
                 "  {} {} {}: {}",
                 hit.seq,
                 hit.time.format(DAY),
-                hit.role.as_str(),
+                hit.speaker(),
                 snippet(&hit.text, &words)
             ));
         }
@@ -688,14 +691,14 @@ async fn history_read(arguments: &Value, store: Option<&Store>) -> Result<String
             session_line(&row),
             hit.seq,
             hit.time.format("%Y-%m-%d %H:%M"),
-            hit.role.as_str(),
+            hit.speaker(),
             cut_message(&hit.text[start..], hit.seq, from, READ_CHARS)
         ));
     }
     let mut text = format!(
         "{}\n{} messages, oldest first, the hit marked. A message: seq, time (UTC), who spoke, \
-         then its text. The hit is cut past {READ_CHARS} characters, the others past \
-         {CONTEXT_CHARS}.",
+         then its text. {NARRATION_NOTE} The hit is cut past {READ_CHARS} characters, the \
+         others past {CONTEXT_CHARS}.",
         session_line(&row),
         messages.len()
     );
@@ -709,7 +712,7 @@ async fn history_read(arguments: &Value, store: Option<&Store>) -> Result<String
             "\n\n--- {} {} {}{mark}\n{}",
             message.seq,
             message.time.format("%Y-%m-%d %H:%M"),
-            message.role.as_str(),
+            message.speaker(),
             cut_message(&message.text, message.seq, 0, limit)
         ));
     }

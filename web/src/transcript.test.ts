@@ -1492,6 +1492,7 @@ describe("history tool summaries", () => {
       cwd,
       message: {
         role: "claude" as const,
+        narration: false,
         time: "2026-10-02T13:16:00",
         text: `Here's\n the ${"plan ".repeat(40)}`,
       },
@@ -1700,7 +1701,10 @@ describe("quietWork", () => {
   it("hides behind a running tool, live thinking or streaming text", () => {
     expect(quietWork([user, tool("running")], true)).toBe(false);
     expect(
-      quietWork([user, { kind: "thinking", key: "k", text: "", time: null, seq: 0 }], true),
+      quietWork(
+        [user, { kind: "thinking", key: "k", messageId: null, text: "", time: null, seq: 0 }],
+        true,
+      ),
     ).toBe(false);
     expect(quietWork([user, claude(true)], true)).toBe(false);
   });
@@ -1742,6 +1746,16 @@ describe("ask context", () => {
     ]);
     expect(askContext(state, "b1")).toBe("Lists the folder.");
     expect(askContext(state, "b2")).toBe("Lists the folder.");
+  });
+
+  it("is the narration of the call's own message, past its empty thinking", () => {
+    const state = applyEvents(emptyTranscript, [
+      assistant(1, [{ type: "thinking", thinking: "" }], null, "m"),
+      assistant(2, [{ type: "thinking", thinking: " Lists the folder. " }], null, "m"),
+      assistant(3, [{ type: "thinking", thinking: "" }], null, "m"),
+      assistant(4, [bash("b1")], null, "m"),
+    ]);
+    expect(askContext(state, "b1")).toBe("Lists the folder.");
   });
 
   it("is null when the call's message has no text, even with text in an earlier round", () => {

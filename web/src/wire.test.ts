@@ -353,7 +353,12 @@ describe("parseSharedCatalog", () => {
 
 describe("parseHistoryHit", () => {
   it("reads the session, and its message or null", () => {
-    const message = { role: "claude", time: "2026-10-02T13:16:00Z", text: "Here's the plan" };
+    const message = {
+      role: "claude",
+      narration: false,
+      time: "2026-10-02T13:16:00Z",
+      text: "Here's the plan",
+    };
     expect(parseHistoryHit({ name: null, cwd: "/p", message }, "hit")).toEqual({
       name: null,
       cwd: "/p",

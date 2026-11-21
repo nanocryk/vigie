@@ -24,7 +24,7 @@ use crate::http::wire::{CreateSession, SessionList, SessionView};
 use crate::session::StopReason;
 use crate::session::manager::SessionManager;
 use crate::session::server_restart::{RestartState, RunningBuild, Supervision};
-use crate::store::{MessageQuery, SessionRow, snippet};
+use crate::store::{MessageQuery, SessionRow, Voice, snippet};
 
 /// A failed request, answered `{"error": code}` with its status.
 #[derive(Debug)]
@@ -144,6 +144,7 @@ pub async fn history_message(
         "cwd": row.cwd,
         "message": message.map(|message| json!({
             "role": message.role.as_str(),
+            "narration": message.voice == Voice::Narration,
             "time": message.time,
             "text": message.text,
         })),
@@ -201,6 +202,7 @@ pub async fn history_search(
                 "seq": hit.seq,
                 "time": hit.time,
                 "role": hit.role.as_str(),
+                "narration": hit.voice == Voice::Narration,
                 "snippet": snippet(&hit.text, &words),
             }))
         })
@@ -263,6 +265,7 @@ pub async fn history_around(
                 "seq": message.seq,
                 "time": message.time,
                 "role": message.role.as_str(),
+                "narration": message.voice == Voice::Narration,
                 "text": message.text,
             })
         })

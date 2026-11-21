@@ -1570,7 +1570,8 @@ async fn one_history_message_is_served_with_its_session() {
     assert_eq!(body["cwd"], json!(server.cwd));
     assert_eq!(
         body["message"],
-        json!({"role": "user", "time": "2026-09-28T10:00:00Z", "text": "Set up prettier"})
+        json!({"role": "user", "narration": false, "time": "2026-09-28T10:00:00Z",
+            "text": "Set up prettier"})
     );
     let (status, body) = server.request(Method::GET, &url(2), None).await;
     assert_eq!((status, &body["message"]), (StatusCode::OK, &Value::Null));

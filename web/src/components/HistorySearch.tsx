@@ -295,11 +295,13 @@ function HitRow({
         <span className="flex items-baseline justify-between gap-2 text-xs voice-ui text-muted-foreground">
           <span className="min-w-0 truncate">
             {showDiscussion && <span className="text-foreground">{sessionTitle(hit)} · </span>}
-            {hit.role === "user" ? "you" : "Claude"}
+            {hit.role === "user" ? "you" : hit.narration ? "Claude, narration" : "Claude"}
           </span>
           <span className="shrink-0">{formatStamp(Date.parse(hit.time), now)}</span>
         </span>
-        <span className="mt-1 block text-sm [overflow-wrap:anywhere]">
+        <span
+          className={`mt-1 block text-sm [overflow-wrap:anywhere] ${hit.narration ? "text-muted-foreground" : ""}`}
+        >
           <Marked text={hit.snippet} words={words} />
         </span>
       </button>
@@ -400,7 +402,7 @@ export function AroundScreen({
                 const frame =
                   message.role === "user"
                     ? "ml-16 border-r-2 rounded-r-none bg-bubble-user"
-                    : "mr-16 border-l-2 rounded-l-none bg-bubble-claude voice-prose";
+                    : `mr-16 border-l-2 rounded-l-none bg-bubble-claude voice-prose ${message.narration ? "border-l-transparent text-muted-foreground" : ""}`;
                 return (
                   <div
                     key={message.seq}

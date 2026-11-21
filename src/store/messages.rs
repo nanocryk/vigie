@@ -35,6 +35,10 @@ DELETE FROM history_messages WHERE role = 'user' AND EXISTS (
 );
 "#;
 
+/// Flags Claude's narration; messages indexed before it stay replies.
+pub const NARRATION_MIGRATION: &str =
+    "ALTER TABLE history_messages ADD COLUMN narration INTEGER NOT NULL DEFAULT 0;";
+
 /// The seed of the session's latest restart, NULL for one without.
 const LATEST_SEED: &str = "SELECT json_extract(payload, '$.seed') FROM events
     WHERE session_id = ?1 AND kind = 'host' AND json_extract(payload, '$.event') = 'restarted'
@@ -65,13 +69,32 @@ impl Role {
     }
 }
 
+/// What a message's text is: a reply, or Claude's narration (thinking with text,
+/// where the API puts Claude's prose before a tool call).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Voice {
+    Reply,
+    Narration,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredMessage {
     pub session: Uuid,
     pub seq: u64,
     pub time: DateTime<Utc>,
     pub role: Role,
+    pub voice: Voice,
     pub text: String,
+}
+
+impl StoredMessage {
+    /// Who spoke, as the history tools show it.
+    pub fn speaker(&self) -> &'static str {
+        match (self.role, self.voice) {
+            (Role::Claude, Voice::Narration) => "claude (narration)",
+            (role, _) => role.as_str(),
+        }
+    }
 }
 
 /// What `history_search` filters on; times compare as stored text.
@@ -85,9 +108,9 @@ pub struct MessageQuery {
 }
 
 /// The message `line` adds to the history, before its seed is stripped: a
-/// main-conversation user text, or Claude's text blocks.
-pub fn message_of(line: &Inbound) -> Option<(Role, String)> {
-    let (role, text) = match line {
+/// main-conversation user text, or Claude's text and narration blocks.
+pub fn message_of(line: &Inbound) -> Option<(Role, Voice, String)> {
+    let (role, voice, text) = match line {
         Inbound::User(user) if user.parent_tool_use_id.is_none() => {
             // Synthetic lines are the CLI's own: a loaded skill's text, an image's size note.
             let flagged = |key: &str| user.extra.get(key) == Some(&Value::Bool(true));
@@ -102,14 +125,34 @@ pub fn message_of(line: &Inbound) -> Option<(Role, String)> {
             if text.starts_with(INTERRUPT_PREFIX) {
                 return None;
             }
-            (Role::User, text)
+            (Role::User, Voice::Reply, text)
         }
         Inbound::Assistant(assistant) if assistant.parent_tool_use_id.is_none() => {
-            (Role::Claude, joined_text(&assistant.message.content)?)
+            let (voice, text) = claude_text(&assistant.message.content)?;
+            (Role::Claude, voice, text)
         }
         _ => return None,
     };
-    (!text.trim().is_empty()).then_some((role, text))
+    (!text.trim().is_empty()).then_some((role, voice, text))
+}
+
+/// The text and narration blocks joined; narration when no text block is among them.
+fn claude_text(blocks: &[ContentBlock]) -> Option<(Voice, String)> {
+    let mut voice = Voice::Narration;
+    let texts: Vec<&str> = blocks
+        .iter()
+        .filter_map(|block| match block {
+            ContentBlock::Text { text, .. } => {
+                voice = Voice::Reply;
+                Some(text.as_str())
+            }
+            ContentBlock::Thinking { thinking, .. } if !thinking.trim().is_empty() => {
+                Some(thinking.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    (!texts.is_empty()).then(|| (voice, texts.join("\n")))
 }
 
 fn joined_text(blocks: &[ContentBlock]) -> Option<String> {
@@ -140,6 +183,7 @@ pub fn record(
     seq: u64,
     time: &str,
     role: Role,
+    voice: Voice,
     text: String,
 ) -> Result<()> {
     let text = match role {
@@ -155,7 +199,7 @@ pub fn record(
         }
         Role::Claude => text,
     };
-    insert(connection, session, seq, time, role, &text)
+    insert(connection, session, seq, time, role, voice, &text)
 }
 
 fn insert(
@@ -164,12 +208,21 @@ fn insert(
     seq: u64,
     time: &str,
     role: Role,
+    voice: Voice,
     text: &str,
 ) -> Result<()> {
     connection.execute(
-        "INSERT INTO history_messages (session_id, seq, time, role, text, folded)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![session, seq, time, role.as_str(), text, text.to_lowercase()],
+        "INSERT INTO history_messages (session_id, seq, time, role, narration, text, folded)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            session,
+            seq,
+            time,
+            role.as_str(),
+            voice == Voice::Narration,
+            text,
+            text.to_lowercase()
+        ],
     )?;
     Ok(())
 }
@@ -200,7 +253,7 @@ pub fn backfill(connection: &Connection) -> Result<()> {
         let Ok(line) = serde_json::from_str::<Inbound>(&row.get::<_, String>("payload")?) else {
             continue;
         };
-        let Some((role, text)) = message_of(&line) else {
+        let Some((role, voice, text)) = message_of(&line) else {
             continue;
         };
         let text = match role {
@@ -211,7 +264,15 @@ pub fn backfill(connection: &Connection) -> Result<()> {
             Role::Claude => text,
         };
         let time: String = row.get("time")?;
-        insert(connection, &session, row.get("seq")?, &time, role, &text)?;
+        insert(
+            connection,
+            &session,
+            row.get("seq")?,
+            &time,
+            role,
+            voice,
+            &text,
+        )?;
     }
     Ok(())
 }
@@ -250,7 +311,7 @@ impl Store {
             let page = read_messages(
                 connection,
                 &format!(
-                    "SELECT session_id, seq, time, role, text {filter}
+                    "SELECT session_id, seq, time, role, narration, text {filter}
                      ORDER BY time DESC, seq DESC LIMIT ?{} OFFSET ?{}",
                     values.len() - 1,
                     values.len()
@@ -267,7 +328,7 @@ impl Store {
         self.call(move |connection| {
             let mut messages = read_messages(
                 connection,
-                "SELECT session_id, seq, time, role, text FROM history_messages
+                "SELECT session_id, seq, time, role, narration, text FROM history_messages
                  WHERE session_id = ?1 AND seq = ?2",
                 params![session.to_string(), seq],
             )?;
@@ -312,7 +373,7 @@ impl Store {
             };
             read_messages(
                 connection,
-                "SELECT session_id, seq, time, role, text FROM history_messages
+                "SELECT session_id, seq, time, role, narration, text FROM history_messages
                  WHERE session_id = ?1 AND seq >= ?2 AND seq < ?3 ORDER BY seq",
                 params![session, first, end],
             )
@@ -333,16 +394,22 @@ fn read_messages(
             row.get::<_, u64>("seq")?,
             row.get::<_, String>("time")?,
             row.get::<_, String>("role")?,
+            row.get::<_, bool>("narration")?,
             row.get::<_, String>("text")?,
         ))
     })?;
     rows.map(|row| {
-        let (session, seq, time, role, text) = row?;
+        let (session, seq, time, role, narration, text) = row?;
         Ok(StoredMessage {
             session: session.parse()?,
             seq,
             time: parse_time(&time)?,
             role: Role::parse(&role)?,
+            voice: if narration {
+                Voice::Narration
+            } else {
+                Voice::Reply
+            },
             text,
         })
     })
@@ -417,13 +484,13 @@ mod tests {
         })
     }
 
-    async fn all(store: &Store, id: Uuid) -> Vec<(u64, Role, String)> {
+    async fn all(store: &Store, id: Uuid) -> Vec<(u64, &'static str, String)> {
         store
             .messages_around(id, 0, u32::MAX, u32::MAX)
             .await
             .unwrap()
             .into_iter()
-            .map(|message| (message.seq, message.role, message.text))
+            .map(|message| (message.seq, message.speaker(), message.text))
             .collect()
     }
 
@@ -438,7 +505,7 @@ mod tests {
         let seed = "This is a new session. Its last exchanges.";
         let bodies = [
             user("Fix the parser"),
-            claude(json!([{"type": "thinking", "thinking": "hidden"},
+            claude(json!([{"type": "thinking", "thinking": ""},
                 {"type": "text", "text": "Reading it."},
                 {"type": "tool_use", "id": "t", "name": "Read", "input": {}}])),
             parsed(
@@ -446,7 +513,10 @@ mod tests {
                 "message": {"role": "user", "content": [
                     {"type": "tool_result", "tool_use_id": "t", "content": "file body"}]}}),
             ),
-            claude(json!([{"type": "tool_use", "id": "t2", "name": "Bash", "input": {}}])),
+            claude(
+                json!([{"type": "thinking", "thinking": "Running the tests."},
+                {"type": "tool_use", "id": "t2", "name": "Bash", "input": {}}]),
+            ),
             parsed(json!({"type": "assistant", "parent_tool_use_id": "t",
                 "message": {"id": "a", "content": [{"type": "text", "text": "subagent"}]},
                 "session_id": "s", "uuid": "u"})),
@@ -471,11 +541,12 @@ mod tests {
             store.record_event(id, &event(index as u64 + 1, body));
         }
         let expected = vec![
-            (1, Role::User, "Fix the parser".to_string()),
-            (2, Role::Claude, "Reading it.".to_string()),
-            (8, Role::User, "/review".to_string()),
-            (12, Role::User, "Go on".to_string()),
-            (13, Role::Claude, "Done.".to_string()),
+            (1, "user", "Fix the parser".to_string()),
+            (2, "claude", "Reading it.".to_string()),
+            (4, "claude (narration)", "Running the tests.".to_string()),
+            (8, "user", "/review".to_string()),
+            (12, "user", "Go on".to_string()),
+            (13, "claude", "Done.".to_string()),
         ];
         assert_eq!(all(&store, id).await, expected);
         store.flush().await.unwrap();
@@ -487,7 +558,16 @@ mod tests {
             .unwrap();
         backfill(&connection).unwrap();
         // An index built before synthetic lines were skipped holds them until the migration.
-        insert(&connection, &id.to_string(), 14, "t", Role::User, "skill").unwrap();
+        insert(
+            &connection,
+            &id.to_string(),
+            14,
+            "t",
+            Role::User,
+            Voice::Reply,
+            "skill",
+        )
+        .unwrap();
         connection.execute_batch(SYNTHETIC_MIGRATION).unwrap();
         drop(connection);
         let reopened = Store::open(&path).unwrap();

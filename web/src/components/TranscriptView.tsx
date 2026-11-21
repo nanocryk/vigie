@@ -685,20 +685,13 @@ const ItemView = memo(function ItemView({
           </div>
         ) : null;
       }
+      // Thinking with text is narration: Claude's prose before a tool call.
       return (
-        <details className="px-1 text-xs text-muted-foreground">
-          <summary className="cursor-pointer voice-ui">
-            {thinkingNow ? (
-              <>
-                thinking
-                <Dots />
-              </>
-            ) : (
-              "thought"
-            )}
-          </summary>
-          <div className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">{item.text}</div>
-        </details>
+        <div
+          className={`mr-16 border-l-2 border-transparent bg-bubble-claude voice-prose text-muted-foreground ${BUBBLE} rounded-l-none`}
+        >
+          <BubbleBody text={item.text} time={item.time} now={now} side="claude" />
+        </div>
       );
     case "tool":
       return (
