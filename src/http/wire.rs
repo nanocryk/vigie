@@ -77,6 +77,12 @@ pub enum Subscription {
         before_seq: u64,
         exchanges: u32,
     },
+    /// Answered by `agent_page`.
+    AgentHistory {
+        session: Uuid,
+        /// The Agent call running the subagent.
+        agent: String,
+    },
     Unsubscribe {
         session: Uuid,
     },
@@ -90,7 +96,13 @@ pub enum Subscription {
 
 impl Subscription {
     /// The `type` of each variant.
-    const TYPES: [&str; 4] = ["subscribe", "history", "unsubscribe", "presence"];
+    const TYPES: [&str; 5] = [
+        "subscribe",
+        "history",
+        "agent_history",
+        "unsubscribe",
+        "presence",
+    ];
 }
 
 /// An action on one session, answered by one `ack` carrying `client_id`.
@@ -253,6 +265,12 @@ pub enum ServerMessage {
         session: Uuid,
         first_seq: u64,
         start_reached: bool,
+        events: Vec<WireEvent>,
+    },
+    /// Answers `agent_history`: the prelude, then every stored event the agent's discussion folds.
+    AgentPage {
+        session: Uuid,
+        agent: String,
         events: Vec<WireEvent>,
     },
     SessionsChanged,

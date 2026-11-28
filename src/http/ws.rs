@@ -240,6 +240,23 @@ impl Connection {
                     let _ = out.send(message).await;
                 });
             }
+            Subscription::AgentHistory { session, agent } => {
+                let manager = self.manager.clone();
+                let out = self.out.clone();
+                tokio::spawn(async move {
+                    let message =
+                        agent_page(&manager, session, agent)
+                            .await
+                            .unwrap_or_else(|err| {
+                                warn!(%session, "read agent history: {err:#}");
+                                ServerMessage::Error {
+                                    message: format!("read agent history: {err:#}"),
+                                    session: Some(session),
+                                }
+                            });
+                    let _ = out.send(message).await;
+                });
+            }
             Subscription::Unsubscribe { session } => {
                 if let Some(task) = self.subscriptions.remove(&session) {
                     task.abort();
@@ -402,6 +419,19 @@ async fn page(
             .prelude
             .into_iter()
             .chain(events)
+            .map(|event| WireEvent::stored(id, event))
+            .collect(),
+    })
+}
+
+/// The `agent_page` answering an `agent_history` command.
+async fn agent_page(manager: &SessionManager, id: Uuid, agent: String) -> Result<ServerMessage> {
+    let events = manager.store().agent_events(id, agent.clone()).await?;
+    Ok(ServerMessage::AgentPage {
+        session: id,
+        agent,
+        events: events
+            .into_iter()
             .map(|event| WireEvent::stored(id, event))
             .collect(),
     })

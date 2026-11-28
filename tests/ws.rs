@@ -184,6 +184,7 @@ impl Server {
             synced: Vec::new(),
             windows: Vec::new(),
             pages: Vec::new(),
+            agent_pages: Vec::new(),
         })
     }
 }
@@ -214,6 +215,8 @@ struct Client {
     /// `first_seq` and `start_reached` of the `window` messages.
     windows: Vec<(u64, bool)>,
     pages: Vec<Page>,
+    /// Events of the `agent_page` messages.
+    agent_pages: Vec<Vec<WireEvent>>,
 }
 
 #[derive(Debug)]
@@ -287,6 +290,7 @@ impl Client {
                 start_reached,
                 events,
             }),
+            ServerMessage::AgentPage { events, .. } => self.agent_pages.push(events),
             ServerMessage::Ack {
                 client_id,
                 ok,
@@ -1770,6 +1774,26 @@ async fn history_pages_reach_the_start_of_the_discussion() {
         seqs(&loaded),
         (1..expected_start(&events, u64::MAX, 2)).collect::<Vec<_>>()
     );
+}
+
+#[tokio::test]
+async fn an_agent_history_is_answered_by_an_agent_page() {
+    let server = Server::start(SCRIPT).await;
+    let (id, _) = long_discussion(&server).await;
+    let mut client = server.client().await;
+    client
+        .send(
+            &Subscription::AgentHistory {
+                session: id,
+                agent: "toolu_none".into(),
+            }
+            .into(),
+        )
+        .await;
+    while client.agent_pages.is_empty() {
+        client.pump().await;
+    }
+    assert_eq!(client.agent_pages, [Vec::new()]);
 }
 
 #[tokio::test]

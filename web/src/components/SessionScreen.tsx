@@ -167,6 +167,8 @@ const coldChoices = new Map<string, ColdChoiceMade>();
 /** Per session, the agent whose discussion is on screen; absent for the main one. */
 const viewed = new Map<string, string>();
 
+function noop(): void {}
+
 /** The draft slot of a session's main discussion, or of one of its agents. */
 function draftKey(session: string, agent: string | null): string {
   return agent === null ? session : `${session}:${agent}`;
@@ -587,10 +589,22 @@ export function SessionScreen({ client, id }: { client: Client; id: string }) {
     },
     [id],
   );
+  useEffect(() => {
+    if (viewing === null) return;
+    client.openAgent(id, viewing);
+    return () => client.closeAgent(id, viewing);
+  }, [client, id, viewing]);
+  const agentTranscript = snapshot.agentTranscripts.get(id);
+  /** The viewed agent's own history once it arrived; the main transcript holds part of it meanwhile. */
+  const agentState =
+    viewing !== null && agentTranscript?.agent === viewing ? agentTranscript.state : null;
   const entries: AgentEntry[] = agentEntries(view?.agents ?? [], transcript.agents);
   const agent =
     viewing === null ? null : (entries.find((entry) => entry.toolUseId === viewing) ?? null);
-  const shown = viewing === null ? transcript : (transcript.scopes.get(viewing) ?? emptyTranscript);
+  const shown =
+    viewing === null
+      ? transcript
+      : ((agentState ?? transcript).scopes.get(viewing) ?? emptyTranscript);
   const draftSlot = draftKey(id, viewing);
   const agentGauge = useCacheGauge(agent?.cache ?? null, null);
   const agentCold = agent === null ? null : agentColdAt(agent, agentGauge);
@@ -1431,7 +1445,8 @@ export function SessionScreen({ client, id }: { client: Client; id: string }) {
             {viewing !== null && (
               <span>
                 {" "}
-                &rsaquo; {agent?.name ?? transcript.agents.get(viewing)?.name ?? "agent"}
+                &rsaquo;{" "}
+                {agent?.name ?? (agentState ?? transcript).agents.get(viewing)?.name ?? "agent"}
               </span>
             )}
             {view !== null && viewing === null && (
@@ -1511,12 +1526,12 @@ export function SessionScreen({ client, id }: { client: Client; id: string }) {
 
       <TranscriptView
         key={viewing ?? "main"}
-        loading={!snapshot.transcripts.has(id)}
-        firstSeq={transcript.firstSeq}
-        beginning={history?.beginning ?? "loaded"}
-        request={history?.request ?? "idle"}
-        onNearTop={loadEarlier}
-        // An agent's discussion may come from the exchanges a trim drops.
+        loading={!snapshot.transcripts.has(id) || (viewing !== null && agentState === null)}
+        firstSeq={viewing === null ? transcript.firstSeq : (agentState ?? transcript).firstSeq}
+        beginning={viewing === null ? (history?.beginning ?? "loaded") : "loaded"}
+        request={viewing === null ? (history?.request ?? "idle") : "idle"}
+        // An agent's whole history comes with `openAgent`.
+        onNearTop={viewing === null ? loadEarlier : noop}
         onAtBottom={viewing === null ? trimEarlier : undefined}
         items={shown.items}
         pending={visiblePending}

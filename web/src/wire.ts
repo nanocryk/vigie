@@ -217,6 +217,8 @@ export type ClientMessage =
   | { type: "subscribe"; session: string; after_seq: number; exchanges?: number }
   /** Answered by `page`. */
   | { type: "history"; session: string; before_seq: number; exchanges: number }
+  /** Answered by `agent_page`; `agent` is the Agent call running the subagent. */
+  | { type: "agent_history"; session: string; agent: string }
   | { type: "unsubscribe"; session: string }
   /** The discussion on screen and whether the user is there; not acked. */
   | { type: "presence"; session: string | null; active: boolean }
@@ -516,6 +518,8 @@ export type ServerMessage =
       start_reached: boolean;
       events: WireEvent[];
     }
+  /** Answers `agent_history`: the prelude, then every stored event the agent's discussion folds. */
+  | { type: "agent_page"; session: string; agent: string; events: WireEvent[] }
   | { type: "sessions_changed" }
   | { type: "usage_changed" }
   | { type: "catalog_changed" }
@@ -1297,6 +1301,18 @@ export function parseServerMessage(raw: unknown, label: string): ServerMessage {
         session: str(value, "session", label),
         first_seq: num(value, "first_seq", label),
         start_reached: bool(value, "start_reached", label),
+        events: events.map((event: unknown, index: number) =>
+          parseWireEvent(event, `${label}.events[${index}]`),
+        ),
+      };
+    }
+    case "agent_page": {
+      const events = value["events"];
+      if (!Array.isArray(events)) fail(`${label}.events`, "expected an array", events);
+      return {
+        type,
+        session: str(value, "session", label),
+        agent: str(value, "agent", label),
         events: events.map((event: unknown, index: number) =>
           parseWireEvent(event, `${label}.events[${index}]`),
         ),

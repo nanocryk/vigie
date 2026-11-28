@@ -47,6 +47,8 @@ export interface Snapshot {
   transcripts: ReadonlyMap<string, TranscriptState>;
   /** How much of each transcript's history is loaded. */
   histories: ReadonlyMap<string, HistoryStatus>;
+  /** Per session, the agent opened with `openAgent`, folded from its whole history; absent until it arrives. */
+  agentTranscripts: ReadonlyMap<string, AgentTranscript>;
   /** Last `error` the server reported for a session. */
   sessionErrors: ReadonlyMap<string, string>;
 }
@@ -54,6 +56,13 @@ export interface Snapshot {
 export interface HistoryStatus {
   beginning: Beginning;
   request: Request;
+}
+
+export interface AgentTranscript {
+  /** The Agent call running the subagent. */
+  agent: string;
+  /** Its discussion is `scopes.get(agent)`. */
+  state: TranscriptState;
 }
 
 export type CreateResult = { ok: true; session: SessionView } | { ok: false; error: string };
@@ -118,6 +127,7 @@ export class Client {
     recentCommands: [],
     transcripts: new Map(),
     histories: new Map(),
+    agentTranscripts: new Map(),
     sessionErrors: new Map(),
   };
   private listeners = new Set<() => void>();
@@ -140,6 +150,8 @@ export class Client {
   private reopened = new Set<string>();
   /** The events behind each transcript, refolded when an earlier page arrives. */
   private loaded = new Map<string, Loaded>();
+  /** Per session, the agent whose history is asked for again on every open. */
+  private openAgents = new Map<string, string>();
   private frame: number | null = null;
   private acks = new Map<string, PendingAck>();
   private nextId = 0;
@@ -200,6 +212,26 @@ export class Client {
     this.setLoaded(id, requested(loaded));
     this.send({ type: "history", session: id, before_seq: before, exchanges: HISTORY_EXCHANGES });
     this.update({});
+  }
+
+  /** Asks for the whole history of agent `agent`'s discussion, then follows it live until `closeAgent`. */
+  openAgent(id: string, agent: string): void {
+    this.openAgents.set(id, agent);
+    if (this.snapshot.agentTranscripts.get(id)?.agent !== agent) this.dropAgentTranscript(id);
+    this.send({ type: "agent_history", session: id, agent });
+  }
+
+  closeAgent(id: string, agent: string): void {
+    if (this.openAgents.get(id) !== agent) return;
+    this.openAgents.delete(id);
+    this.dropAgentTranscript(id);
+  }
+
+  private dropAgentTranscript(id: string): void {
+    if (!this.snapshot.agentTranscripts.has(id)) return;
+    const agentTranscripts = new Map(this.snapshot.agentTranscripts);
+    agentTranscripts.delete(id);
+    this.update({ agentTranscripts });
   }
 
   /** Drops the earliest exchanges of a long discussion, to keep the page light. */
@@ -380,6 +412,9 @@ export class Client {
       this.attempt = 0;
       this.update({ status: "open" });
       for (const id of this.subscribed) this.send(this.subscription(id));
+      for (const [id, agent] of this.openAgents) {
+        this.send({ type: "agent_history", session: id, agent });
+      }
       this.send({ type: "presence", ...this.presence });
       void this.refreshSessions();
       void this.refreshUsage();
@@ -446,7 +481,7 @@ export class Client {
       case "synced":
         if (this.held.delete(message.session)) this.flush(message.session);
         return;
-      case "window":
+      case "window": {
         // A fresh stream: anything left from an earlier subscription goes, the
         // transcript shown included once `synced` brings its replacement.
         this.received.delete(message.session);
@@ -454,7 +489,12 @@ export class Client {
         this.held.add(message.session);
         if (this.snapshot.transcripts.has(message.session)) this.reopened.add(message.session);
         this.setLoaded(message.session, openWindow(message.first_seq, message.start_reached));
+        // The events the window skips may hold some of the open agent's.
+        const agent = this.openAgents.get(message.session);
+        if (agent !== undefined)
+          this.send({ type: "agent_history", session: message.session, agent });
         return;
+      }
       case "page": {
         const loaded = this.loaded.get(message.session);
         if (loaded === undefined) return;
@@ -467,6 +507,21 @@ export class Client {
         const transcripts = new Map(this.snapshot.transcripts);
         if (next.firstSeq !== loaded.firstSeq) transcripts.set(message.session, fold(next));
         this.update({ transcripts });
+        return;
+      }
+      case "agent_page": {
+        if (this.openAgents.get(message.session) !== message.agent) return;
+        // Then the events applied to the main transcript but not stored yet when the page was read.
+        const last = message.events.at(-1)?.seq ?? 0;
+        const applied = (this.loaded.get(message.session)?.events ?? []).filter(
+          (event) => event.seq > last,
+        );
+        const agentTranscripts = new Map(this.snapshot.agentTranscripts);
+        agentTranscripts.set(message.session, {
+          agent: message.agent,
+          state: applyEvents(emptyTranscript, [...message.events, ...applied]),
+        });
+        this.update({ agentTranscripts });
         return;
       }
       case "ack": {
@@ -514,6 +569,7 @@ export class Client {
       synced !== undefined && (!this.snapshot.transcripts.has(synced) || reopened.includes(synced));
     if (ready.length === 0 && !created) return;
     const transcripts = new Map(this.snapshot.transcripts);
+    const agentTranscripts = new Map(this.snapshot.agentTranscripts);
     for (const session of reopened) {
       this.reopened.delete(session);
       transcripts.delete(session);
@@ -524,13 +580,17 @@ export class Client {
       transcripts.set(session, applyEvents(base, events));
       this.setLoaded(session, appendEvents(loaded, events));
       this.queued.delete(session);
+      const agent = agentTranscripts.get(session);
+      if (agent !== undefined) {
+        agentTranscripts.set(session, { ...agent, state: applyEvents(agent.state, events) });
+      }
     }
     if (created && !transcripts.has(synced)) {
       const loaded = this.loaded.get(synced) ?? wholeHistory;
       transcripts.set(synced, { ...emptyTranscript, firstSeq: loaded.firstSeq });
       this.setLoaded(synced, loaded);
     }
-    this.update({ transcripts });
+    this.update({ transcripts, agentTranscripts });
   }
 }
 

@@ -27,6 +27,30 @@ const LATEST_HOST_EVENT: &str = "SELECT seq, time, kind, payload FROM events
         AND seq < ?3
     ORDER BY seq DESC LIMIT 1";
 
+/// The first event of `?1` mentioning `?2`: for an Agent call id, the line making the call.
+const FIRST_MENTION: &str =
+    "SELECT MIN(seq) FROM events WHERE session_id = ?1 AND instr(payload, ?2) > 0";
+
+/// The task id of `?1`'s subagent run by Agent call `?2`, from its `task_started`.
+const AGENT_TASK: &str = "SELECT json_extract(payload, '$.task_id') FROM events
+    WHERE session_id = ?1 AND kind = 'line' AND instr(payload, ?2) > 0
+        AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.subtype') = 'task_started'
+            AND json_extract(payload, '$.tool_use_id') = ?2 END
+    ORDER BY seq LIMIT 1";
+
+/// The events of `?1` from `?2` on that an agent's discussion folds: the ones
+/// mentioning its Agent call `?3` or naming its task `?4`, and every `child_exited`
+/// and `ask_resolved`, which name neither. A line may not be JSON.
+const AGENT_EVENTS: &str = "SELECT seq, time, kind, payload FROM events
+    WHERE session_id = ?1 AND seq >= ?2
+        AND (instr(payload, ?3) > 0
+            OR CASE WHEN ?4 IS NOT NULL AND json_valid(payload)
+                THEN json_extract(payload, '$.task_id') = ?4
+                    OR json_extract(payload, '$.agent_id') = ?4 END
+            OR (kind = 'host'
+                AND json_extract(payload, '$.event') IN ('child_exited', 'ask_resolved')))
+    ORDER BY seq";
+
 /// A `seq` bound above every stored one; SQLite integers are signed.
 const NO_SEQ_LIMIT: u64 = i64::MAX as u64;
 
@@ -322,6 +346,42 @@ impl Store {
                 start_reached: first_seq <= 1,
                 prelude,
             })
+        })
+        .await
+    }
+
+    /// The events folding the discussion of the subagent run by Agent call
+    /// `agent`, from the call on, after the prelude before it; empty when no
+    /// event mentions the call.
+    pub async fn agent_events(&self, session: Uuid, agent: String) -> Result<Vec<StoredEvent>> {
+        self.call(move |connection| {
+            let session = session.to_string();
+            let first: Option<u64> =
+                connection.query_row(FIRST_MENTION, params![session, agent], |row| row.get(0))?;
+            let Some(first) = first else {
+                return Ok(Vec::new());
+            };
+            let task: Option<String> = connection
+                .query_row(AGENT_TASK, params![session, agent], |row| row.get(0))
+                .optional()?
+                .flatten();
+            let mut latest = connection.prepare(LATEST_HOST_EVENT)?;
+            let mut events = Vec::new();
+            for name in PRELUDE_EVENTS {
+                if let Some(raw) = latest
+                    .query_row(params![session, name, first], RawEvent::read)
+                    .optional()?
+                {
+                    events.push(raw.parse()?);
+                }
+            }
+            events.sort_by_key(|event| event.seq);
+            let mut statement = connection.prepare(AGENT_EVENTS)?;
+            let rows = statement.query_map(params![session, first, agent, task], RawEvent::read)?;
+            for row in rows {
+                events.push(row?.parse()?);
+            }
+            Ok(events)
         })
         .await
     }
@@ -663,5 +723,63 @@ mod tests {
                 "{sql}: {plan:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn an_agent_history_holds_the_events_of_its_discussion_from_the_call_on() {
+        let Fixture { dir, store, id, .. } = fixture();
+        let lines = [
+            r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"a"}]}}"#,
+            r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"toolu_agent","name":"Agent","input":{}}]}}"#,
+            r#"{"type":"system","subtype":"task_started","task_id":"task_1","tool_use_id":"toolu_agent","task_type":"local_agent"}"#,
+            r#"{"type":"assistant","parent_tool_use_id":"toolu_agent","message":{"content":[]}}"#,
+            r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[]}}"#,
+            r#"{"type":"system","subtype":"task_notification","task_id":"task_1","status":"completed"}"#,
+        ];
+        store.record_event(
+            id,
+            &host(
+                1,
+                HostEvent::Started {
+                    launch: Launch::New(id),
+                    cwd: dir.path().into(),
+                },
+            ),
+        );
+        for (index, raw) in lines.into_iter().enumerate() {
+            store.record_event(id, &event(index as u64 + 2, line(raw)));
+        }
+        store.record_event(id, &event(8, line("not json")));
+        store.record_event(
+            id,
+            &host(
+                9,
+                HostEvent::AutoDenied {
+                    request_id: "r1".into(),
+                    tool_name: "Bash".into(),
+                    tool_use_id: "toolu_bash".into(),
+                    agent_id: "task_1".into(),
+                    message: "no".into(),
+                },
+            ),
+        );
+        store.record_event(
+            id,
+            &host(
+                10,
+                HostEvent::ChildExited {
+                    code: Some(0),
+                    stderr_tail: Vec::new(),
+                    reason: None,
+                },
+            ),
+        );
+        let seqs =
+            |events: Vec<StoredEvent>| events.iter().map(|event| event.seq).collect::<Vec<_>>();
+
+        let agent = store.agent_events(id, "toolu_agent".into()).await.unwrap();
+        assert_eq!(seqs(agent), [1, 3, 4, 5, 7, 9, 10]);
+        let unknown = store.agent_events(id, "toolu_other".into()).await.unwrap();
+        assert!(unknown.is_empty());
     }
 }

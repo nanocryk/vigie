@@ -153,6 +153,19 @@ describe("parseServerMessage", () => {
     ).toThrow(/msg\.events\[0\]\.session: expected a string/);
   });
 
+  it("parses an agent page", () => {
+    const event = { session: "s", seq: 4, time: "t", kind: "line", payload: { type: "result" } };
+    expect(
+      parseServerMessage(
+        { type: "agent_page", session: "s", agent: "toolu_1", events: [event] },
+        "msg",
+      ),
+    ).toMatchObject({ type: "agent_page", agent: "toolu_1", events: [{ seq: 4, kind: "line" }] });
+    expect(() =>
+      parseServerMessage({ type: "agent_page", session: "s", events: [] }, "msg"),
+    ).toThrow(/msg\.agent: expected a string/);
+  });
+
   it("names the field and value on a bad envelope", () => {
     expect(() => parseServerMessage({ type: "event", session: "s", seq: "3" }, "msg")).toThrow(
       /msg\.seq: expected a number: "3"/,
