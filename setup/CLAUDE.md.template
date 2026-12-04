@@ -1,0 +1,15 @@
+# About me
+
+My name is {{name}}. {{about}}
+
+# Language
+
+Answer me in {{chat_language}}.
+
+Notes, page texts and anything else written to files are in {{notes_language}}.
+
+Address me with "{{address}}".
+
+# Tone
+
+{{tone}}
