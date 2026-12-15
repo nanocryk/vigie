@@ -122,16 +122,16 @@ cargo run --release -- auth revoke-all
 3. From the repository root, run:
 
    ```sh
-   cargo run --release -- tailscale
+   ./tailscale.sh      # Windows: tailscale.bat
    ```
 
-   It asks Tailscale for a certificate for the machine's tailnet name (for example `mybox.tail1234.ts.net`), stores it in `~/.vigie/tailscale/`, and writes `~/.vigie/config.json` to serve it: `cert`, `key`, the tailnet name in `public_hosts`, and `bind` on every interface (`0.0.0.0`) unless it already binds an address other than loopback. Other fields are kept. If something is missing on the Tailscale side, it says what to fix. On Linux, `tailscale cert` needs root unless your user is allowed: `sudo tailscale set --operator=$USER`.
+   It runs `vigie tailscale` with the copy of vigie that `serve.sh` runs, so `serve.sh` must have run once (the first start of the [Quick start](#quick-start) is enough). `vigie tailscale` asks Tailscale for a certificate for the machine's tailnet name (for example `mybox.tail1234.ts.net`), stores it in `~/.vigie/tailscale/`, and writes `~/.vigie/config.json` to serve it: `cert`, `key`, the tailnet name in `public_hosts`, and `bind` on every interface (`0.0.0.0`) unless it already binds an address other than loopback. Other fields are kept. If something is missing on the Tailscale side, it says what to fix. On Linux, `tailscale cert` needs root unless your user is allowed: `sudo tailscale set --operator=$USER`.
 
 4. Start vigie with `./serve.sh`. The startup output includes a pair URL on `https://mybox.tail1234.ts.net:7879/vigie/`; open it on the phone, or pair from an already paired device and pick the tailnet name.
 
 Binding `0.0.0.0` keeps vigie reachable from this machine (`127.0.0.1`) and the local network too, where pairing guards it as everywhere else. To reach it only through the tailnet, set `bind` to the machine's Tailscale IP (shown by `tailscale ip -4`); vigie then fails to start until Tailscale is up.
 
-The certificate is valid for about 90 days. vigie warns at startup and in the app two weeks before it expires: run `cargo run --release -- tailscale` again, then restart vigie, which loads the certificate at startup. Certificates are published in public Certificate Transparency logs, so the tailnet name becomes public, though the machine stays unreachable outside the tailnet.
+The certificate is valid for about 90 days. vigie warns at startup and in the app two weeks before it expires: run `./tailscale.sh` (Windows: `tailscale.bat`) again, then restart vigie, which loads the certificate at startup. Certificates are published in public Certificate Transparency logs, so the tailnet name becomes public, though the machine stays unreachable outside the tailnet.
 
 ## Remote access with port forwarding
 
