@@ -41,7 +41,7 @@ Never delete a plan file while any `##` section lacks `[DONE]` or `[DROPPED]`. M
 After a restart, a bare "continue" (no target named) means: name the next open item from the plan files and ask. Never start it, and never act on a list rebuilt from history without reading it back to the user first.
 
 Multi-phase work:
-- Implementation phases are coded inline on the main thread, on every model, never delegated to a subagent. To shed context between phases, finish the phase (review, commit), then offer vigie's Restart then Continue, only when the context fill is known to be high (see Stop-triggers).
+- Implementation phases are coded inline on the main thread, on every model. Only a mechanical refactor inside a phase may go to a subagent, proposed as the subagent rule says. To shed context between phases, finish the phase (review, commit) before any restart.
 - Stop at every phase boundary for user review and commit. Do not run into the next phase without an explicit go.
 - In chat, never refer to phases, slices, chunks or plan items by number, letter or code ("phase 3", "chunk C", "A3", "B5", "step 7"): the user doesn't track the labels. Name what the item does ("the settle bubbles", "the no-target drag fix", "dense neighbor arrays in the merge"). Labels stay fine inside plan files.
 - Plans for phased work must cover every phase up front, not just the imminent one. The user needs the whole shape before phase 1 lands.
@@ -51,7 +51,7 @@ Stop-triggers while executing a plan:
 - Unplanned scope (new files, cascading edits) → stop, update plan, wait.
 - Sidetracking → stop, explain, wait.
 - Multiple small fixes failing → stop, research known ecosystem issues, plan smarter fix.
-- Unrelated new request → just do it. Offer vigie's Restart only when the context fill is known to be high (the user states it, or a system message shows it); never guess it from the conversation length.
+- Unrelated new request → just do it.
 
 # Privacy
 

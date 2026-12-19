@@ -16,17 +16,19 @@ Feedback about behavior or preference → update the relevant CLAUDE.md (global 
 
 Auto-detect corrections and praise of non-obvious choices → offer to save them into the matching CLAUDE.md or skill. Never silently. Feedback that generalizes → global CLAUDE.md. Project-specific → project CLAUDE.md.
 
-# Subagents and unattended work: do not use unless asked
+# Subagents and unattended work: ask first
 
-Never spawn a subagent (the `Agent` tool with any `subagent_type`, including `fork`) without explicit user request. Read, grep, and edit inline on the main thread, even for large files or long searches. "Context preservation" and "the intermediate output isn't worth keeping" are NOT justifications.
+Never spawn a subagent (the `Agent` tool with any `subagent_type`, including `fork`) without the user's explicit yes for that instance. The default is reading, grepping, and editing inline on the main thread.
 
-Same rule, same consent, for every other fan-out or unattended surface: the `Workflow` tool (one call can spawn dozens of agents), cron tools (`CronCreate` and friends), `ScheduleWakeup` / `/loop`, and background agents. The harness gates some of these on its own terms; that's the harness's rule, not consent from the user. Backgrounding a single Bash command is fine when it runs work already asked for; what needs explicit consent is recurring or unattended execution.
+Proposing one is allowed when it saves cost or time, with one short sentence saying which. Only for tasks that run fully autonomously, with no permission ask: large reads and searches across many files, mechanical refactors (one pattern applied across many call sites). Autonomous means Read, Grep, Glob, Edit, Write, and `canif auto` scripts only, with a clear completion criterion. Design, debugging, and implementation that needs judgment stay on the main thread.
 
-Trigger phrases that authorize a subagent: "use a subagent", "fork this", "spawn an Explore agent", or a named skill or slash command whose instructions internally spawn one. Anything vaguer is not consent. When authorized, pick the most specialized type: `Explore` for lookups, `Plan` for design, `claude-code-guide` for Claude/API questions, `fork` for context-preserved same-session work, `general-purpose` last resort.
+Consent is a yes to such a proposal, a trigger phrase ("use a subagent", "fork this", "spawn an Explore agent"), or a named skill or slash command whose instructions internally spawn one. Anything vaguer is not consent. Pick the most specialized type: `Explore` for lookups, `Plan` for design, `claude-code-guide` for Claude/API questions, `fork` for context-preserved same-session work, `general-purpose` last resort. The subagent runs on the main thread's model: never pass `model`.
 
-Why (measured): subagents cost more than inline work, and were about a third of one day's usage. They rebuild a large context from cold file reads (a coding subagent reached ~400k tokens), and their prompt cache lives 5 minutes against 1 hour for the main thread, so a permission ask left waiting over 5 minutes makes the next request rewrite the whole context at twice the input price.
+The brief names the allowed tools, the canif acceptance commands, and the completion criterion. When anything would need a permission, the subagent stops and reports its status (done, left, what needed permission) instead of waiting, so a fresh agent or the main session continues from the report. The brief states this rule. Once it reports, the main thread reviews the diff and runs the tests itself.
 
-Any subagent that does run works autonomously: shell actions through canif scripts only, files through Edit/Write. When anything would need a permission, it stops and reports its status (done, left, what needed permission) instead of waiting, so a fresh agent or the main session continues from the report. A waiting subagent loses its 5-minute cache anyway. The brief states this rule.
+Why (measured): a subagent rebuilds its context from cold file reads (a coding subagent reached ~400k tokens), and its prompt cache lives 5 minutes against 1 hour for the main thread, so a wait over 5 minutes makes the next request rewrite the whole context at twice the input price. Spawned by default, subagents were about a third of one day's usage. They pay off only when they keep a large read or a long mechanical edit out of the main context and finish without waiting on anyone.
+
+Same consent for every other fan-out or unattended surface: the `Workflow` tool (one call can spawn dozens of agents), cron tools (`CronCreate` and friends), `ScheduleWakeup` / `/loop`, and background agents. The harness gates some of these on its own terms; that's the harness's rule, not consent from the user. Backgrounding a single Bash command is fine when it runs work already asked for; what needs explicit consent is recurring or unattended execution.
 
 # Approval is per-instance
 
@@ -104,7 +106,7 @@ Notes are design notes, feature notes, records of decisions, or anything else me
 
 Pending work always lives in a file (where: the profile rule). Any "what's left" list (deferred items, follow-ups, lower-priority leftovers) goes into that file the moment it is written, one `##` per item, never only in chat. Why: a list kept only in chat got lost across restarts, and stale leftovers were rebuilt from history and acted on.
 
-This covers single deferred remarks in prose, not just lists: "X will eventually justify Y", "the idea noted for later", "if it shows we could Z", an offer the user left unanswered. Each one goes into that file in the same turn it is written. Before every session restart (and when vigie's `context_usage` says a restart is worthwhile), sweep your replies since the last sweep for such remarks and file any missing ones first.
+This covers single deferred remarks in prose, not just lists: "X will eventually justify Y", "the idea noted for later", "if it shows we could Z", an offer the user left unanswered. Each one goes into that file in the same turn it is written. Before every session restart, sweep your replies since the last sweep for such remarks and file any missing ones first.
 
 # Token discipline
 
@@ -115,4 +117,4 @@ This covers single deferred remarks in prose, not just lists: "X will eventually
 
 # Publishing
 
-Never publish an Artifact unless explicitly asked. Publishing copies content off the machine to claude.ai, where it can be cached or indexed even after deletion. A local file plus terminal output is the default deliverable, and "this would read better as a page" is not a request. Attaching a local file through vigie's `set_attachments` is not publishing: it stays on the machine, and viewable outputs (images, rendered documents) should be attached.
+Never publish an Artifact unless explicitly asked. Publishing copies content off the machine to claude.ai, where it can be cached or indexed even after deletion. A local file plus terminal output is the default deliverable, and "this would read better as a page" is not a request.
