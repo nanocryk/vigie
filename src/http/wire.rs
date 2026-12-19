@@ -326,8 +326,34 @@ impl WireEvent {
     }
 }
 
+/// The line as JSON without its image data, which no client shows and which
+/// weighs megabytes per screenshot.
 fn line_payload(raw: &str) -> Value {
-    serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()))
+    let Ok(mut payload) = serde_json::from_str::<Value>(raw) else {
+        return Value::String(raw.to_string());
+    };
+    drop_base64_sources(&mut payload);
+    if let Some(file) = payload
+        .pointer_mut("/tool_use_result/file")
+        .and_then(Value::as_object_mut)
+    {
+        file.remove("base64");
+    }
+    payload
+}
+
+/// Removes the `data` of every `{"type": "base64", "data": ..}` source in `value`.
+fn drop_base64_sources(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            if object.get("type").and_then(Value::as_str) == Some("base64") {
+                object.remove("data");
+            }
+            object.values_mut().for_each(drop_base64_sources);
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_base64_sources),
+        _ => {}
+    }
 }
 
 /// A session as `GET /api/sessions` lists it.
@@ -432,4 +458,53 @@ pub struct SessionList {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CreateSession {
     pub cwd: PathBuf,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn line_payload_drops_image_data() {
+        let line = json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result",
+                "tool_use_id": "t1",
+                "content": [{
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"},
+                }],
+            }]},
+            "tool_use_result": {
+                "type": "image",
+                "file": {"base64": "AAAA", "type": "image/png", "originalSize": 3},
+            },
+        });
+        let expected = json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result",
+                "tool_use_id": "t1",
+                "content": [{
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": "image/png"},
+                }],
+            }]},
+            "tool_use_result": {
+                "type": "image",
+                "file": {"type": "image/png", "originalSize": 3},
+            },
+        });
+        assert_eq!(line_payload(&line.to_string()), expected);
+    }
+
+    #[test]
+    fn line_payload_keeps_other_lines() {
+        let line = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "base64"}]}});
+        assert_eq!(line_payload(&line.to_string()), line);
+        assert_eq!(line_payload("not json"), Value::String("not json".into()));
+    }
 }
