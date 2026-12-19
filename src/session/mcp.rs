@@ -36,11 +36,7 @@ const HISTORY_READ: &str = "history_read";
 /// Answered when the client asks for none.
 const PROTOCOL_VERSION: &str = "2025-06-18";
 /// Added to the prompt by the CLI, so it reaches Claude while the tools are deferred.
-const INSTRUCTIONS: &str = "At a task boundary (work committed, a plan step done), call \
-    `context_usage`. If it says restarting is worthwhile, call `restart_session` with what to \
-    pick up next, then end the turn. During repetitive or long tasks, also call `context_usage` \
-    from time to time, so the context doesn't grow too large. In a subagent, call \
-    `context_usage` to wrap up before your context grows too large.";
+const INSTRUCTIONS: &str = include_str!("instructions.md");
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
