@@ -1,8 +1,11 @@
 import { type TranscriptState, applyEvents, emptyTranscript } from "@/transcript";
 import type { WireEvent } from "@/wire";
 
-/** Exchanges asked for on opening a discussion and per page of earlier history. */
-export const HISTORY_EXCHANGES = 20;
+/** Exchanges asked for on opening a discussion. */
+export const OPEN_EXCHANGES = 3;
+
+/** Exchanges asked for per page of earlier history. */
+export const PAGE_EXCHANGES = 5;
 
 /** Whether the discussion's first event is loaded. */
 export type Beginning = "loaded" | "not_loaded";
@@ -79,8 +82,11 @@ export function prependPage(loaded: Loaded, page: Page): Loaded {
   };
 }
 
-/** Exchanges shown past which the earliest are dropped, down to `HISTORY_EXCHANGES`. */
-export const HELD_EXCHANGES = 2 * HISTORY_EXCHANGES;
+/** Exchanges a trim keeps. */
+export const KEPT_EXCHANGES = 20;
+
+/** Exchanges shown past which the earliest are dropped, down to `KEPT_EXCHANGES`. */
+export const HELD_EXCHANGES = 2 * KEPT_EXCHANGES;
 
 /** The host events a prelude holds the latest of. */
 const PRELUDE = new Set(["started", "permission_mode", "catalog", "restarted"]);
@@ -93,11 +99,7 @@ function hostEvent(event: WireEvent): string | null {
  * Drops the exchanges before the last `kept` once more than `held` are shown,
  * keeping the prelude of the rest; scrolling up asks for them again.
  */
-export function trimEarlier(
-  loaded: Loaded,
-  held = HELD_EXCHANGES,
-  kept = HISTORY_EXCHANGES,
-): Loaded {
+export function trimEarlier(loaded: Loaded, held = HELD_EXCHANGES, kept = KEPT_EXCHANGES): Loaded {
   if (loaded.request === "in_flight") return loaded;
   const starts = loaded.events.filter(
     (event) => event.seq >= loaded.firstSeq && hostEvent(event) === "user_sent",

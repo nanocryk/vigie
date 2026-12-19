@@ -1,8 +1,9 @@
 import { ackError } from "@/cold";
 import {
   type Beginning,
-  HISTORY_EXCHANGES,
   type Loaded,
+  OPEN_EXCHANGES,
+  PAGE_EXCHANGES,
   type Request,
   appendEvents,
   dropRequest,
@@ -210,7 +211,7 @@ export class Client {
     const socket = this.socket;
     if (before === null || socket === null || socket.readyState !== WebSocket.OPEN) return;
     this.setLoaded(id, requested(loaded));
-    this.send({ type: "history", session: id, before_seq: before, exchanges: HISTORY_EXCHANGES });
+    this.send({ type: "history", session: id, before_seq: before, exchanges: PAGE_EXCHANGES });
     this.update({});
   }
 
@@ -256,12 +257,12 @@ export class Client {
     this.reopened.delete(id);
     const after = this.received.get(id);
     if (this.snapshot.transcripts.has(id) && after !== undefined) {
-      return { type: "subscribe", session: id, after_seq: after, exchanges: HISTORY_EXCHANGES };
+      return { type: "subscribe", session: id, after_seq: after, exchanges: OPEN_EXCHANGES };
     }
     this.received.delete(id);
     this.queued.delete(id);
     this.loaded.delete(id);
-    return { type: "subscribe", session: id, after_seq: 0, exchanges: HISTORY_EXCHANGES };
+    return { type: "subscribe", session: id, after_seq: 0, exchanges: OPEN_EXCHANGES };
   }
 
   /** Records `loaded` and publishes its status in the next snapshot update. */
