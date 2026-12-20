@@ -246,6 +246,9 @@ impl Settings {
 
 #[tokio::main]
 async fn main() -> Result<ExitCode> {
+    // Deprecated for lacking post-quantum key exchange; aws-lc-rs, the only other
+    // provider, needs a C toolchain (cmake, nasm) to build on Windows.
+    #[allow(deprecated)]
     rustls::crypto::ring::default_provider()
         .install_default()
         .expect("install ring CryptoProvider");
