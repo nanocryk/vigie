@@ -14,7 +14,7 @@ use tokio::sync::watch;
 use tracing::{info, warn};
 
 use vigie::BASE_PATH_SLASH;
-use vigie::claude::child::Program;
+use vigie::claude::child::{Program, VersionChange};
 use vigie::claude::login::Login;
 use vigie::http::api::cert_expires_soon;
 use vigie::http::auth::{Auth, LOCAL_TOKEN_TTL, Registry, local_token};
@@ -22,7 +22,7 @@ use vigie::http::net;
 use vigie::http::push::{self, Pusher};
 use vigie::http::server::{AppState, build_app};
 use vigie::http::update::Updater;
-use vigie::session::manager::{Probe, SessionManager};
+use vigie::session::manager::{Probe, ProbeWhen, SessionManager};
 use vigie::session::server_restart::{
     self, NewBuild, RestartState, RunningBuild, ServerRestart, Supervision,
 };
@@ -426,15 +426,31 @@ fn spawn_pruning(store: Store) {
 }
 
 /// Updates the CLI at launch, then every 6 hours: run headless, it does not
-/// update itself.
-fn spawn_cli_updates(program: Program) {
+/// update itself. Each pass then probes the catalog, over the stored one when
+/// the version changed.
+fn spawn_cli_updates(manager: SessionManager, probe_dir: PathBuf) {
     tokio::spawn(async move {
+        let program = manager.program().clone();
         let mut every_six_hours = tokio::time::interval(Duration::from_secs(6 * 3600));
         loop {
             every_six_hours.tick().await;
-            match program.update().await {
-                Ok(outcome) => info!("claude update: {outcome}"),
-                Err(err) => warn!("claude update: {err:#}"),
+            let when = match program.update().await {
+                Ok(update) => {
+                    info!("claude update: {}", update.message);
+                    match update.version {
+                        VersionChange::Changed => ProbeWhen::Always,
+                        VersionChange::Same => ProbeWhen::Missing,
+                    }
+                }
+                Err(err) => {
+                    warn!("claude update: {err:#}");
+                    ProbeWhen::Missing
+                }
+            };
+            match manager.probe_catalog(probe_dir.clone(), when).await {
+                Ok(Probe::Ran) => info!("catalog probe stored the shared catalog"),
+                Ok(Probe::Skipped) => {}
+                Err(err) => warn!("catalog probe: {err:#}"),
             }
         }
     });
@@ -552,22 +568,11 @@ async fn serve(args: ServeArgs) -> Result<ExitCode> {
     let store_path = Store::default_path()?;
     let store = Store::open(&store_path)?;
     spawn_pruning(store.clone());
-    spawn_cli_updates(Program::claude());
     let restart = ServerRestart::new(Supervision::from_env())
         .with_running_build(RunningBuild::from_env())
         .with_new_build(NewBuild::from_env());
     let manager = SessionManager::start(store, Program::claude(), &dir, restart).await?;
-    let probe_dir = store_path.with_file_name("probe");
-    tokio::spawn({
-        let manager = manager.clone();
-        async move {
-            match manager.probe_catalog(probe_dir).await {
-                Ok(Probe::Ran) => info!("catalog probe stored the shared catalog"),
-                Ok(Probe::Skipped) => {}
-                Err(err) => warn!("catalog probe: {err:#}"),
-            }
-        }
-    });
+    spawn_cli_updates(manager.clone(), store_path.with_file_name("probe"));
 
     let vapid = push::Vapid::load_or_generate(&dir)?;
     let pusher = Arc::new(Pusher::new(

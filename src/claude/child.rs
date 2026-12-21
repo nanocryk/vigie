@@ -76,12 +76,25 @@ impl Program {
         }
     }
 
-    /// Runs `update` and resolves to the last line it printed.
-    pub async fn update(&self) -> Result<String> {
+    /// Runs `update`; resolves to the last line it printed and whether
+    /// `--version` changed.
+    pub async fn update(&self) -> Result<CliUpdate> {
+        let before = self.run("--version").await?;
+        let message = self.run("update").await?;
+        let version = if self.run("--version").await? == before {
+            VersionChange::Same
+        } else {
+            VersionChange::Changed
+        };
+        Ok(CliUpdate { message, version })
+    }
+
+    /// Runs the CLI with `arg` outside any session; resolves to the last line it printed.
+    async fn run(&self, arg: &str) -> Result<String> {
         let mut command = Command::new(&self.path);
         command
             .args(&self.leading_args)
-            .arg("update")
+            .arg(arg)
             .env_clear()
             .envs(plain_env(std::env::vars_os()))
             .stdin(Stdio::null())
@@ -106,6 +119,20 @@ impl Program {
         }
         Ok(last_line(&stdout))
     }
+}
+
+/// What `Program::update` did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliUpdate {
+    /// The last line `update` printed.
+    pub message: String,
+    pub version: VersionChange,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionChange {
+    Same,
+    Changed,
 }
 
 /// How the child picks its Claude session.

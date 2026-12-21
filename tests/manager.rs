@@ -18,7 +18,7 @@ use vigie::claude::replay::{
 };
 use vigie::session::attachments;
 use vigie::session::gauges::ContextSource;
-use vigie::session::manager::{ColdCheck, Notice, NoticeKind, Probe, SessionManager};
+use vigie::session::manager::{ColdCheck, Notice, NoticeKind, Probe, ProbeWhen, SessionManager};
 use vigie::session::server_restart::{RestartState, ServerRestart, Supervision};
 use vigie::session::{Answer, Event, EventBody, HostEvent, RestartMode, Session, StopReason};
 use vigie::store::{
@@ -1281,14 +1281,17 @@ async fn until_catalog(
 }
 
 #[tokio::test]
-async fn the_catalog_probe_runs_only_when_nothing_is_stored() {
+async fn the_catalog_probe_skips_a_stored_catalog_unless_forced() {
     let env = Env::new();
     let script = env.script("catalog.ndjson", CATALOG_SCRIPT);
     let manager = env.manager(&script).await;
     let mut catalog_changes = manager.subscribe_catalog();
     let probe_dir = env.dir.path().join("state").join("probe");
     assert_eq!(
-        manager.probe_catalog(probe_dir.clone()).await.unwrap(),
+        manager
+            .probe_catalog(probe_dir.clone(), ProbeWhen::Missing)
+            .await
+            .unwrap(),
         Probe::Ran
     );
     catalog_changes
@@ -1311,8 +1314,18 @@ async fn the_catalog_probe_runs_only_when_nothing_is_stored() {
 
     let manager = env.manager(&script).await;
     assert_eq!(
-        manager.probe_catalog(probe_dir).await.unwrap(),
+        manager
+            .probe_catalog(probe_dir.clone(), ProbeWhen::Missing)
+            .await
+            .unwrap(),
         Probe::Skipped
+    );
+    assert_eq!(
+        manager
+            .probe_catalog(probe_dir, ProbeWhen::Always)
+            .await
+            .unwrap(),
+        Probe::Ran
     );
 }
 

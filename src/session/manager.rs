@@ -189,6 +189,15 @@ pub enum Probe {
     Ran,
 }
 
+/// When `SessionManager::probe_catalog` starts a Claude.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeWhen {
+    /// Only while no catalog or default settings are stored.
+    Missing,
+    /// Also over stored ones, as after a CLI update.
+    Always,
+}
+
 impl Drop for Inner {
     fn drop(&mut self) {
         self.sampler.abort();
@@ -307,13 +316,14 @@ impl SessionManager {
         self.inner.store.shared_catalog().await
     }
 
-    /// With no catalog or default settings stored, starts a Claude in `dir`
-    /// without a pick, stores its `initialize` catalog and its `get_settings`
-    /// values, and stops it. It sends no user message.
-    pub async fn probe_catalog(&self, dir: PathBuf) -> Result<Probe> {
-        let stored = self.inner.store.shared_catalog().await?;
-        if stored.models.is_some() && stored.defaults.is_some() {
-            return Ok(Probe::Skipped);
+    /// Starts a Claude in `dir` without a pick, stores its `initialize` catalog
+    /// and its `get_settings` values, and stops it. It sends no user message.
+    pub async fn probe_catalog(&self, dir: PathBuf, when: ProbeWhen) -> Result<Probe> {
+        if when == ProbeWhen::Missing {
+            let stored = self.inner.store.shared_catalog().await?;
+            if stored.models.is_some() && stored.defaults.is_some() {
+                return Ok(Probe::Skipped);
+            }
         }
         std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
         let id = Uuid::new_v4();
