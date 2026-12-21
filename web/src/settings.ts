@@ -3,7 +3,8 @@
 
 import { attachmentsField, sendableText } from "@/attachments";
 import type { ColdChoice } from "@/cold";
-import type { ModelChoice, RestartMode } from "@/wire";
+import type { Catalog } from "@/transcript";
+import type { ModelChoice, RestartMode, SharedCatalog } from "@/wire";
 
 /** Null lets the CLI pick. */
 export interface Settings {
@@ -29,6 +30,22 @@ export const closedFlow: SettingsFlow = { kind: "closed" };
 
 export function sameSettings(a: Settings, b: Settings): boolean {
   return a.model === b.model && a.effort === b.effort;
+}
+
+/**
+ * The models and commands a discussion lists: its own Claude's while that Claude
+ * runs, else the shared ones, which follow the latest CLI.
+ */
+export function shownCatalog(
+  own: Catalog | null,
+  live: boolean,
+  shared: SharedCatalog | null,
+): Catalog {
+  if (live && own !== null) return own;
+  return {
+    models: shared?.models ?? own?.models ?? [],
+    commands: shared?.commands ?? own?.commands ?? [],
+  };
 }
 
 export function modelEntry(

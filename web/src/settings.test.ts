@@ -15,6 +15,7 @@ import {
   pickModel,
   settingsPatch,
   settingsPlan,
+  shownCatalog,
   shownEffort,
 } from "@/settings";
 import type { ModelChoice } from "@/wire";
@@ -100,6 +101,17 @@ describe("labels and levels", () => {
     expect(modelOptionLabel(MODELS, opus)).toBe("Opus 5.5");
     const unresolved = model("default", null, "Default (recommended)", LEVELS);
     expect(modelOptionLabel([unresolved], unresolved)).toBe("Default (recommended)");
+  });
+
+  it("lists the discussion's own catalog only while its Claude runs", () => {
+    const own = { models: MODELS, commands: [] };
+    const newer = [model("opus", "claude-opus-5-6", "Opus 5.6", LEVELS)];
+    const shared = { models: newer, commands: null, terminal_commands: null, defaults: null };
+    expect(shownCatalog(own, true, shared)).toBe(own);
+    expect(shownCatalog(own, false, shared).models).toBe(newer);
+    expect(shownCatalog(own, false, shared).commands).toBe(own.commands);
+    expect(shownCatalog(null, true, shared).models).toBe(newer);
+    expect(shownCatalog(null, false, null)).toEqual({ models: [], commands: [] });
   });
 
   it("lists the effort levels of the picked model", () => {

@@ -75,6 +75,37 @@ impl Program {
             leading_args: Vec::new(),
         }
     }
+
+    /// Runs `update` and resolves to the last line it printed.
+    pub async fn update(&self) -> Result<String> {
+        let mut command = Command::new(&self.path);
+        command
+            .args(&self.leading_args)
+            .arg("update")
+            .env_clear()
+            .envs(plain_env(std::env::vars_os()))
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        own_process_group(&mut command);
+        let output = command
+            .output()
+            .await
+            .with_context(|| format!("spawn {}", self.path.display()))?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let last_line = |text: &str| {
+            text.lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
+        if !output.status.success() {
+            bail!("{}: {}", output.status, last_line(&stderr));
+        }
+        Ok(last_line(&stdout))
+    }
 }
 
 /// How the child picks its Claude session.

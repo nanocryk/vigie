@@ -110,6 +110,7 @@ import {
   pickEffort,
   pickModel,
   settingsPlan,
+  shownCatalog,
   shownEffort,
 } from "@/settings";
 import {
@@ -759,10 +760,8 @@ export function SessionScreen({ client, id }: { client: Client; id: string }) {
     (view !== null &&
       coldPanelShown({ gauge, refusedAt, settingsAt, busy, asks: asks.length, chosen }));
 
-  // The discussion's own catalog once its Claude started, else the one all discussions share.
   const shared = snapshot.catalog;
-  const models = transcript.catalog?.models ?? shared?.models ?? [];
-  const commands = transcript.catalog?.commands ?? shared?.commands ?? [];
+  const { models, commands } = shownCatalog(transcript.catalog, view?.live ?? false, shared);
   const terminalCommands =
     transcript.terminalCommands.length > 0
       ? transcript.terminalCommands

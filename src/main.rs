@@ -425,6 +425,21 @@ fn spawn_pruning(store: Store) {
     });
 }
 
+/// Updates the CLI at launch, then every 6 hours: run headless, it does not
+/// update itself.
+fn spawn_cli_updates(program: Program) {
+    tokio::spawn(async move {
+        let mut every_six_hours = tokio::time::interval(Duration::from_secs(6 * 3600));
+        loop {
+            every_six_hours.tick().await;
+            match program.update().await {
+                Ok(outcome) => info!("claude update: {outcome}"),
+                Err(err) => warn!("claude update: {err:#}"),
+            }
+        }
+    });
+}
+
 fn run_revoke_all() -> Result<ExitCode> {
     let registry = Registry::load(state_dir::path()?.join("devices.json"))?;
     let count = registry.revoke_all()?;
@@ -537,6 +552,7 @@ async fn serve(args: ServeArgs) -> Result<ExitCode> {
     let store_path = Store::default_path()?;
     let store = Store::open(&store_path)?;
     spawn_pruning(store.clone());
+    spawn_cli_updates(Program::claude());
     let restart = ServerRestart::new(Supervision::from_env())
         .with_running_build(RunningBuild::from_env())
         .with_new_build(NewBuild::from_env());
