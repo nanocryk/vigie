@@ -318,7 +318,12 @@ mod auth_gate_tests {
     async fn build_test_app() -> TestApp {
         let tmp = tempfile::tempdir().expect("tempdir");
         let device_cookie = "test-device-cookie".to_string();
-        let state = AppState::for_tests(tmp.path(), Program::claude(), &device_cookie, 0)
+        // A missing program: the login route would open a browser with the real one.
+        let program = Program {
+            path: tmp.path().join("no-claude"),
+            leading_args: Vec::new(),
+        };
+        let state = AppState::for_tests(tmp.path(), program, &device_cookie, 0)
             .await
             .expect("test state");
         let web_dir = state.web_dir.as_ref();
