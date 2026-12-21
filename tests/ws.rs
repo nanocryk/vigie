@@ -564,6 +564,7 @@ async fn a_supervised_server_restarts_on_request() {
             "pending": false,
             "turns": 0,
             "cert_expires_soon": null,
+            "login_expires_soon": null,
         })
     );
 

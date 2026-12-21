@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { certWarning, parseServerStatus } from "@/server";
+import { certWarning, loginWarning, parseServerStatus } from "@/server";
 
 const IDLE = {
   supervised: true,
@@ -9,10 +9,11 @@ const IDLE = {
   pending: false,
   turns: 0,
   cert_expires_soon: null,
+  login_expires_soon: null,
 };
 
 describe("parseServerStatus", () => {
-  it("reads the supervision, the builds, the running turns and the certificate expiry", () => {
+  it("reads the supervision, the builds, the running turns and the expiries", () => {
     expect(
       parseServerStatus(
         {
@@ -22,6 +23,7 @@ describe("parseServerStatus", () => {
           pending: true,
           turns: 2,
           cert_expires_soon: "2030-01-02T00:00:00Z",
+          login_expires_soon: "2030-01-03T00:00:00Z",
         },
         "s",
       ),
@@ -32,8 +34,10 @@ describe("parseServerStatus", () => {
       pending: true,
       turns: 2,
       certExpiresSoon: new Date("2030-01-02T00:00:00Z"),
+      loginExpiresSoon: new Date("2030-01-03T00:00:00Z"),
     });
     expect(parseServerStatus(IDLE, "s").certExpiresSoon).toBeNull();
+    expect(parseServerStatus(IDLE, "s").loginExpiresSoon).toBeNull();
   });
 
   it("names the bad field", () => {
@@ -58,16 +62,20 @@ describe("parseServerStatus", () => {
     expect(() => parseServerStatus({ ...IDLE, cert_expires_soon: undefined }, "s")).toThrow(
       "s.cert_expires_soon: expected a date or null: undefined",
     );
+    expect(() => parseServerStatus({ ...IDLE, login_expires_soon: 3 }, "s")).toThrow(
+      "s.login_expires_soon: expected a date or null: 3",
+    );
   });
 });
 
-describe("certWarning", () => {
+describe.each([
+  ["certWarning", certWarning],
+  ["loginWarning", loginWarning],
+])("%s", (_name, warning) => {
   const expiresAt = new Date("2030-01-02T00:00:00Z");
 
   it("names the expiry date ahead of it, and says expired after", () => {
-    expect(certWarning(expiresAt, expiresAt.getTime() - 1)).toContain(
-      expiresAt.toLocaleDateString(),
-    );
-    expect(certWarning(expiresAt, expiresAt.getTime())).toContain("has expired");
+    expect(warning(expiresAt, expiresAt.getTime() - 1)).toContain(expiresAt.toLocaleDateString());
+    expect(warning(expiresAt, expiresAt.getTime())).toContain("has expired");
   });
 });

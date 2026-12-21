@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::timeout;
@@ -18,6 +19,8 @@ const CODE_TIMEOUT: Duration = Duration::from_secs(60);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a started login waits for its code before it is dropped.
 const RUN_LIFETIME: Duration = Duration::from_secs(10 * 60);
+/// How long before its end the CLI's login is flagged.
+const EXPIRY_WARNING_BEFORE: TimeDelta = TimeDelta::days(3);
 
 /// Precedes the login URL in `claude auth login` output.
 const URL_MARKER: &str = "visit: ";
@@ -30,6 +33,8 @@ pub struct Account {
     pub logged_in: bool,
     pub email: Option<String>,
     pub subscription: Option<String>,
+    /// When the stored login ends; absent before CLI 2.1.318.
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 impl Account {
@@ -40,14 +45,21 @@ impl Account {
             logged_in: bool,
             email: Option<String>,
             subscription_type: Option<String>,
+            login_expires_at: Option<DateTime<Utc>>,
         }
         let status: Status = serde_json::from_str(json)?;
         Ok(Self {
             logged_in: status.logged_in,
             email: status.email,
             subscription: status.subscription_type,
+            expires_at: status.login_expires_at,
         })
     }
+}
+
+/// `expires_at` when it falls within `EXPIRY_WARNING_BEFORE` of `now`, or already passed.
+fn expires_soon(expires_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    expires_at.filter(|expires_at| *expires_at - now <= EXPIRY_WARNING_BEFORE)
 }
 
 /// How a code sent to the running login ended.
@@ -65,6 +77,8 @@ pub struct Login {
     program: Program,
     run: Mutex<Option<Run>>,
     next_run: AtomicU64,
+    /// From the last account read.
+    expires_at: parking_lot::Mutex<Option<DateTime<Utc>>>,
 }
 
 struct Run {
@@ -78,7 +92,13 @@ impl Login {
             program,
             run: Mutex::new(None),
             next_run: AtomicU64::new(0),
+            expires_at: parking_lot::Mutex::new(None),
         }
+    }
+
+    /// The end of the login the last account read found, when it is near or past.
+    pub fn expires_soon(&self) -> Option<DateTime<Utc>> {
+        expires_soon(*self.expires_at.lock(), Utc::now())
     }
 
     pub async fn account(&self) -> Result<Account> {
@@ -89,8 +109,10 @@ impl Login {
         .await
         .map_err(|_| anyhow!("claude auth status gave no answer within {STATUS_TIMEOUT:?}"))?;
         child.wait().await?;
-        Account::parse(&stdout.join("\n"))
-            .with_context(|| format!("read claude auth status: {}", stderr.join(" / ")))
+        let account = Account::parse(&stdout.join("\n"))
+            .with_context(|| format!("read claude auth status: {}", stderr.join(" / ")))?;
+        *self.expires_at.lock() = account.expires_at;
+        Ok(account)
     }
 
     /// Starts a login, dropping any earlier one, and returns the URL to open.
@@ -227,7 +249,8 @@ mod tests {
             "apiProvider": "firstParty",
             "email": "someone@example.com",
             "orgName": "Org",
-            "subscriptionType": "max"
+            "subscriptionType": "max",
+            "loginExpiresAt": "2030-01-19T03:12:45.901Z"
         }"#;
         assert_eq!(
             Account::parse(json).unwrap(),
@@ -235,6 +258,7 @@ mod tests {
                 logged_in: true,
                 email: Some("someone@example.com".into()),
                 subscription: Some("max".into()),
+                expires_at: Some("2030-01-19T03:12:45.901Z".parse().unwrap()),
             }
         );
         assert_eq!(
@@ -243,7 +267,19 @@ mod tests {
                 logged_in: false,
                 email: None,
                 subscription: None,
+                expires_at: None,
             }
         );
+    }
+
+    #[test]
+    fn a_login_expires_soon_within_three_days() {
+        let now: DateTime<Utc> = "2030-01-01T00:00:00Z".parse().unwrap();
+        let at = |text: &str| Some(text.parse::<DateTime<Utc>>().unwrap());
+        assert_eq!(expires_soon(None, now), None);
+        assert_eq!(expires_soon(at("2030-01-04T00:00:01Z"), now), None);
+        for flagged in [at("2030-01-04T00:00:00Z"), at("2029-12-01T00:00:00Z")] {
+            assert_eq!(expires_soon(flagged, now), flagged);
+        }
     }
 }

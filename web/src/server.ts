@@ -4,7 +4,7 @@ import { fetchBuild } from "@/version";
  * Whether the server can restart itself, whether it runs a previous build because
  * copying the latest failed, whether a build differing from the running binary
  * waits for a restart, whether a restart waits for every turn to end, and how
- * many turns run, and when a TLS certificate about to expire does.
+ * many turns run, and when a TLS certificate or a Claude login about to expire does.
  */
 export interface ServerStatus {
   supervised: boolean;
@@ -13,6 +13,7 @@ export interface ServerStatus {
   pending: boolean;
   turns: number;
   certExpiresSoon: Date | null;
+  loginExpiresSoon: Date | null;
 }
 
 export function parseServerStatus(raw: unknown, label: string): ServerStatus {
@@ -25,6 +26,7 @@ export function parseServerStatus(raw: unknown, label: string): ServerStatus {
   const pending: unknown = Reflect.get(raw, "pending");
   const turns: unknown = Reflect.get(raw, "turns");
   const certExpiresSoon: unknown = Reflect.get(raw, "cert_expires_soon");
+  const loginExpiresSoon: unknown = Reflect.get(raw, "login_expires_soon");
   if (typeof supervised !== "boolean") {
     throw new Error(`${label}.supervised: expected a boolean: ${JSON.stringify(supervised)}`);
   }
@@ -47,6 +49,7 @@ export function parseServerStatus(raw: unknown, label: string): ServerStatus {
     pending,
     turns,
     certExpiresSoon: parseDateOrNull(certExpiresSoon, `${label}.cert_expires_soon`),
+    loginExpiresSoon: parseDateOrNull(loginExpiresSoon, `${label}.login_expires_soon`),
   };
 }
 
@@ -64,6 +67,24 @@ export function certWarning(expiresAt: Date, now: number): string {
   const renew = "renew it (vigie tailscale for a Tailscale one), then restart vigie";
   if (expiresAt.getTime() <= now) return `The TLS certificate has expired: ${renew}`;
   return `The TLS certificate expires on ${expiresAt.toLocaleDateString()}: ${renew}`;
+}
+
+/** The banner text for a Claude login ending at `expiresAt`. */
+export function loginWarning(expiresAt: Date, now: number): string {
+  if (expiresAt.getTime() <= now) return "The Claude login has expired: tap to log in again";
+  return `The Claude login expires on ${expiresAt.toLocaleDateString()}: tap to log in again`;
+}
+
+const statusListeners = new Set<() => void>();
+
+/** Calls `listener` when the server status may have changed; returns the unsubscribe. */
+export function onServerStatusChange(listener: () => void): () => void {
+  statusListeners.add(listener);
+  return () => statusListeners.delete(listener);
+}
+
+export function serverStatusChanged(): void {
+  for (const listener of statusListeners) listener();
 }
 
 async function check(response: Response): Promise<void> {

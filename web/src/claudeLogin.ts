@@ -1,3 +1,4 @@
+import { serverStatusChanged } from "@/server";
 import { parseErrorBody } from "@/wire";
 
 /** Id of the Device settings section holding the login. */
@@ -58,6 +59,8 @@ async function check(response: Response): Promise<void> {
 export async function fetchClaudeAccount(): Promise<ClaudeAccount> {
   const response = await fetch("api/claude/account", { cache: "no-store" });
   await check(response);
+  // The read also refreshed the login expiry the server reports.
+  serverStatusChanged();
   return parseClaudeAccount(await response.json(), "claude account");
 }
 

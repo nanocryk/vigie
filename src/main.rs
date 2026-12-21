@@ -427,8 +427,8 @@ fn spawn_pruning(store: Store) {
 
 /// Updates the CLI at launch, then every 6 hours: run headless, it does not
 /// update itself. Each pass then probes the catalog, over the stored one when
-/// the version changed.
-fn spawn_cli_updates(manager: SessionManager, probe_dir: PathBuf) {
+/// the version changed, and reads when the login ends.
+fn spawn_cli_updates(manager: SessionManager, login: Arc<Login>, probe_dir: PathBuf) {
     tokio::spawn(async move {
         let program = manager.program().clone();
         let mut every_six_hours = tokio::time::interval(Duration::from_secs(6 * 3600));
@@ -451,6 +451,9 @@ fn spawn_cli_updates(manager: SessionManager, probe_dir: PathBuf) {
                 Ok(Probe::Ran) => info!("catalog probe stored the shared catalog"),
                 Ok(Probe::Skipped) => {}
                 Err(err) => warn!("catalog probe: {err:#}"),
+            }
+            if let Err(err) = login.account().await {
+                warn!("claude login check: {err:#}");
             }
         }
     });
@@ -572,7 +575,12 @@ async fn serve(args: ServeArgs) -> Result<ExitCode> {
         .with_running_build(RunningBuild::from_env())
         .with_new_build(NewBuild::from_env());
     let manager = SessionManager::start(store, Program::claude(), &dir, restart).await?;
-    spawn_cli_updates(manager.clone(), store_path.with_file_name("probe"));
+    let login = Arc::new(Login::new(manager.program().clone()));
+    spawn_cli_updates(
+        manager.clone(),
+        Arc::clone(&login),
+        store_path.with_file_name("probe"),
+    );
 
     let vapid = push::Vapid::load_or_generate(&dir)?;
     let pusher = Arc::new(Pusher::new(
@@ -597,7 +605,7 @@ async fn serve(args: ServeArgs) -> Result<ExitCode> {
         allowed_origins: Arc::new(allowed_origins(&settings, &reachable_ips)),
         updater,
         cert_expires_at,
-        login: Arc::new(Login::new(manager.program().clone())),
+        login,
     };
 
     let app = build_app(state);

@@ -49,7 +49,8 @@ Line-delimited JSON on stdin/stdout, the same wire protocol the Agent SDKs use. 
 
 CLI 2.1.285, no terminal attached.
 
-- `claude auth status --json`: `loggedIn`, `authMethod` (`claude.ai`), `apiProvider`, `email`, `orgId`, `orgName`, `subscriptionType` (`max`).
+- `claude auth status --json`: `loggedIn`, `authMethod` (`claude.ai`), `apiProvider`, `email`, `orgId`, `orgName`, `subscriptionType` (`max`), and since CLI 2.1.318 `loginExpiresAt` (ISO date).
+- vigie reads `loginExpiresAt` after each CLI update pass (at launch, then every 6 hours) and whenever a client asks for the account. From 3 days before it, `GET /api/server` carries it as `login_expires_soon`, and clients show a banner that opens the login in Device settings.
 - `claude auth login --claudeai` prints `Opening browser to sign in…`, then `If the browser didn't open, visit: <url>` with the manual code redirect (`platform.claude.com/oauth/code/callback`), then `Paste code here if prompted > ` without a newline, and reads the code from stdin. It also opens a browser on its own machine.
 - A rejected code: `Login failed: Request failed with status code 400`, exit 1. The previous login stays.
 - vigie runs the login from Device settings: it shows the URL, takes the code the approval page gives, writes it to stdin, then stops idle children so their next message resumes on the new credentials.

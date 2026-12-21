@@ -326,7 +326,7 @@ pub fn cert_expires_soon(
 /// Whether the server can restart itself, whether it runs a previous build because
 /// copying the latest failed, whether a build differing from the running binary
 /// waits for a restart, whether a restart waits for every turn to end, how
-/// many turns run, and when a TLS certificate about to expire does.
+/// many turns run, and when a TLS certificate or a Claude login about to expire does.
 pub async fn server(State(state): State<AppState>) -> Response {
     let restart = state.manager.server_restart();
     let supervised = restart.supervision() == Supervision::Shim;
@@ -346,6 +346,7 @@ pub async fn server(State(state): State<AppState>) -> Response {
         "pending": pending,
         "turns": turns,
         "cert_expires_soon": cert_expires_soon(state.cert_expires_at, chrono::Utc::now()),
+        "login_expires_soon": state.login.expires_soon(),
     }))
     .into_response()
 }
