@@ -47,6 +47,7 @@ import {
   useExplorer,
 } from "@/files";
 import { folderName, formatAgo, sessionTitle } from "@/format";
+import { splitFrontMatter } from "@/frontMatter";
 import {
   type FolderMarks,
   type GutterMarks,
@@ -1120,6 +1121,36 @@ function PathActions({ path }: { path: string }) {
   );
 }
 
+/** A markdown file rendered, its front matter as a table above the text. */
+function MarkdownBody({ text }: { text: string }) {
+  const front = useMemo(() => splitFrontMatter(text), [text]);
+  if (front === null) return <Markdown text={text} />;
+  return (
+    <>
+      <div className="mb-4 rounded-[5px] border px-3 py-1 text-xs">
+        <table className="w-full border-collapse">
+          <tbody>
+            {front.entries.map(({ name, value }, index) => (
+              <tr key={index} className="border-b last:border-b-0">
+                <th
+                  scope="row"
+                  className="py-1.5 pr-4 text-left align-top voice-ui font-normal whitespace-nowrap text-muted-foreground"
+                >
+                  {name}
+                </th>
+                <td className="w-full py-1.5 align-top wrap-anywhere whitespace-pre-wrap">
+                  {value}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Markdown text={front.body} />
+    </>
+  );
+}
+
 function FileViewer({
   path,
   line,
@@ -1327,7 +1358,7 @@ function FileViewer({
           {view?.kind === "text" &&
             (markdown && !raw ? (
               <div className="p-4">
-                <Markdown text={view.text} />
+                <MarkdownBody text={view.text} />
               </div>
             ) : (
               <div className="py-2">
