@@ -1,5 +1,5 @@
 import { type TranscriptState, applyEvents, emptyTranscript } from "@/transcript";
-import type { WireEvent } from "@/wire";
+import { type WireEvent, parseCliLine } from "@/wire";
 
 /** Exchanges asked for on opening a discussion. */
 export const OPEN_EXCHANGES = 3;
@@ -89,10 +89,40 @@ export const KEPT_EXCHANGES = 20;
 export const HELD_EXCHANGES = 2 * KEPT_EXCHANGES;
 
 /** The host events a prelude holds the latest of. */
-const PRELUDE = new Set(["started", "permission_mode", "catalog", "restarted"]);
+const LATEST = new Set(["started", "permission_mode", "catalog", "restarted"]);
 
 function hostEvent(event: WireEvent): string | null {
   return event.kind === "host" ? event.payload.event : null;
+}
+
+/**
+ * The prelude of what follows `events`, as the server makes it: the latest of
+ * each `LATEST` event, and the asks still pending with their request lines.
+ */
+function preludeOf(events: readonly WireEvent[]): WireEvent[] {
+  const latest = new Map<string, WireEvent>();
+  const requests = new Map<string, WireEvent>();
+  const asks = new Map<string, WireEvent[]>();
+  for (const event of events) {
+    if (event.kind === "line") {
+      const line = parseCliLine(event.payload);
+      if (line.type === "can_use_tool") requests.set(line.requestId, event);
+      continue;
+    }
+    const host = event.payload;
+    if (LATEST.has(host.event)) latest.set(host.event, event);
+    if (host.event === "ask_queued") {
+      const request = requests.get(host.request_id);
+      asks.set(host.request_id, request === undefined ? [event] : [request, event]);
+    } else if (host.event === "ask_resolved") {
+      asks.delete(host.request_id);
+    } else if (host.event === "started" || host.event === "child_exited") {
+      asks.clear();
+    }
+  }
+  return [...latest.values(), ...[...asks.values()].flat()].sort(
+    (left, right) => left.seq - right.seq,
+  );
 }
 
 /**
@@ -106,15 +136,9 @@ export function trimEarlier(loaded: Loaded, held = HELD_EXCHANGES, kept = KEPT_E
   );
   const cut = starts.at(-kept)?.seq;
   if (starts.length <= held || cut === undefined) return loaded;
-  const prelude = new Map<string, WireEvent>();
-  for (const event of loaded.events) {
-    if (event.seq >= cut) break;
-    const name = hostEvent(event);
-    if (name !== null && PRELUDE.has(name)) prelude.set(name, event);
-  }
   return {
     events: [
-      ...[...prelude.values()].sort((left, right) => left.seq - right.seq),
+      ...preludeOf(loaded.events.filter((event) => event.seq < cut)),
       ...loaded.events.filter((event) => event.seq >= cut),
     ],
     firstSeq: cut,

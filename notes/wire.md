@@ -9,7 +9,7 @@ WebSocket frames are JSON text tagged by `type`.
 Subscriptions are not acked:
 
 - `subscribe {session, after_seq, exchanges?}`: opens the session, sends its stored events with a seq above `after_seq`, then its live events, each once and in order. Subscribing again to the same session restarts from the new `after_seq`. With `exchanges` and an `after_seq` of 0, the stored events sent are only the last `exchanges` exchanges: first `window`, then the prelude, then the events from the window's `first_seq`, then `synced`.
-- An exchange starts at a `user_sent` host event; a window or a page starts at one, or at the discussion's first event when fewer exchanges precede it. Its prelude is the latest `started`, `permission_mode`, `catalog` and `restarted` host events stored before it, those that exist, in seq order: the state folding the events from its start needs.
+- An exchange starts at a `user_sent` host event; a window or a page starts at one, or at the discussion's first event when fewer exchanges precede it. Its prelude is the latest `started`, `permission_mode`, `catalog` and `restarted` host events stored before it, those that exist, plus each ask pending just before it (an `ask_queued` with no `ask_resolved`, `started` or `child_exited` since) with the CLI's `can_use_tool` request line it came from, all in seq order: the state folding the events from its start needs.
 - `history {session, before_seq, exchanges}`: answered by `page` with the last `exchanges` exchanges stored below `before_seq` (at least one).
 - `unsubscribe {session}`
 - `presence {session, active}`: the discussion on screen (`null` on Home or elsewhere) and whether the user is there (page visible and recent input). Sent on every change.

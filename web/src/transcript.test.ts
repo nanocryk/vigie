@@ -1067,6 +1067,27 @@ describe("paged history", () => {
     expect({ ...fold(loaded), firstSeq: 0 }).toEqual(full);
   });
 
+  it("a trim keeps the asks still pending from before the cut", () => {
+    const recorded = recordingEvents("agents");
+    const queued = recorded.findIndex((event) => isHost(event, "ask_queued"));
+    const later = ["one", "two", "three"].map((text) =>
+      host({ event: "user_sent", text, client_id: text }),
+    );
+    const all = [...recorded.slice(0, queued + 1), ...later].map((event, index) => ({
+      ...event,
+      seq: index + 1,
+    }));
+    const { asks } = applyEvents(emptyTranscript, all);
+    expect(asks).toHaveLength(1);
+    expect(asks[0]?.input).toBeDefined();
+
+    const trimmed = trimEarlier(appendEvents(wholeHistory, all), 2, 1);
+    expect(trimmed.firstSeq).toBe(all.length);
+    const state = fold(trimmed);
+    expect(state.asks).toEqual(asks);
+    expect(state.items.map(shape)).toEqual([["user", "three"]]);
+  });
+
   it("asks one page at a time, and a stale page only ends the request", () => {
     let loaded: Loaded = openWindow(40, false);
     expect(nextRequest(loaded)).toBe(40);

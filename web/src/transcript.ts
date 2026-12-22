@@ -1049,7 +1049,7 @@ class Draft {
 
   /** Time of the event being applied. */
   private time: number | null = null;
-  /** The event being applied is in a prelude. Preludes hold host events only, none indexing an item. */
+  /** The event being applied is in a prelude. No event of a prelude indexes an item. */
   private prelude = false;
 
   private add(body: ItemBody): void {

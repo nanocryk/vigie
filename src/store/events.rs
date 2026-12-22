@@ -27,6 +27,29 @@ const LATEST_HOST_EVENT: &str = "SELECT seq, time, kind, payload FROM events
         AND seq < ?3
     ORDER BY seq DESC LIMIT 1";
 
+/// The `ask_queued` events of `?1` still pending just before `?2`: neither resolved
+/// nor dropped with their child by then.
+const PENDING_ASKS: &str = "SELECT seq, time, kind, payload FROM events
+    WHERE session_id = ?1 AND kind = 'host' AND json_extract(payload, '$.event') = 'ask_queued'
+        AND seq < ?2
+        AND seq > COALESCE((SELECT MAX(run.seq) FROM events AS run
+            WHERE run.session_id = ?1 AND run.kind = 'host'
+                AND json_extract(run.payload, '$.event') IN ('started', 'child_exited')
+                AND run.seq < ?2), 0)
+        AND NOT EXISTS (SELECT 1 FROM events AS resolved
+            WHERE resolved.session_id = ?1 AND resolved.kind = 'host'
+                AND json_extract(resolved.payload, '$.event') = 'ask_resolved'
+                AND resolved.seq > events.seq AND resolved.seq < ?2
+                AND json_extract(resolved.payload, '$.request_id')
+                    = json_extract(events.payload, '$.request_id'))
+    ORDER BY seq";
+
+/// The latest line of `?1` below `?2` mentioning `?3`: for an ask's request id and
+/// the seq of its `ask_queued`, the CLI's request.
+const LATEST_LINE_MENTION: &str = "SELECT seq, time, kind, payload FROM events
+    WHERE session_id = ?1 AND kind = 'line' AND seq < ?2 AND instr(payload, ?3) > 0
+    ORDER BY seq DESC LIMIT 1";
+
 /// The first event of `?1` mentioning `?2`: for an Agent call id, the line making the call.
 const FIRST_MENTION: &str =
     "SELECT MIN(seq) FROM events WHERE session_id = ?1 AND instr(payload, ?2) > 0";
@@ -64,7 +87,8 @@ pub struct PageStart {
     pub first_seq: u64,
     /// No event precedes `first_seq`.
     pub start_reached: bool,
-    /// The latest event of each `PRELUDE_EVENTS` kind before `first_seq`, in seq order.
+    /// The latest event of each `PRELUDE_EVENTS` kind before `first_seq`, and the asks
+    /// pending there with their request lines, in seq order.
     pub prelude: Vec<StoredEvent>,
 }
 
@@ -340,6 +364,7 @@ impl Store {
                     prelude.push(raw.parse()?);
                 }
             }
+            prelude.extend(pending_asks(connection, &session, first_seq)?);
             prelude.sort_by_key(|event| event.seq);
             Ok(PageStart {
                 first_seq,
@@ -420,6 +445,26 @@ impl Store {
         }
         seq
     }
+}
+
+/// The asks of `session` pending just before `before`, each with its request line.
+fn pending_asks(connection: &Connection, session: &str, before: u64) -> Result<Vec<StoredEvent>> {
+    let mut queued = connection.prepare(PENDING_ASKS)?;
+    let mut request = connection.prepare(LATEST_LINE_MENTION)?;
+    let mut events = Vec::new();
+    for raw in queued.query_map(params![session, before], RawEvent::read)? {
+        let ask = raw?.parse()?;
+        let payload: serde_json::Value = serde_json::from_str(&ask.payload)?;
+        if let Some(request_id) = payload["request_id"].as_str()
+            && let Some(raw) = request
+                .query_row(params![session, ask.seq, request_id], RawEvent::read)
+                .optional()?
+        {
+            events.push(raw.parse()?);
+        }
+        events.push(ask);
+    }
+    Ok(events)
 }
 
 fn record_usage_inputs(
@@ -710,6 +755,22 @@ mod tests {
 
         store.flush().await.unwrap();
         let connection = Connection::open(&path).unwrap();
+        let plan: Vec<String> = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {PENDING_ASKS}"))
+            .unwrap()
+            .query_map(params![id.to_string(), 7], |row| row.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let reads: Vec<_> = plan
+            .iter()
+            .filter(|step| step.contains("SEARCH") || step.contains("SCAN"))
+            .collect();
+        assert_eq!(reads.len(), 3, "{plan:?}");
+        assert!(
+            reads.iter().all(|step| step.contains("INDEX events_host")),
+            "{plan:?}"
+        );
         for sql in [NTH_USER_SENT, LATEST_HOST_EVENT] {
             let plan: Vec<String> = connection
                 .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
@@ -723,6 +784,72 @@ mod tests {
                 "{sql}: {plan:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_prelude_holds_the_asks_pending_where_its_page_starts() {
+        let Fixture { store, id, dir, .. } = fixture();
+        let request = |seq, request_id: &str| {
+            let raw = serde_json::json!({"type": "control_request", "request_id": request_id});
+            event(seq, line(&raw.to_string()))
+        };
+        let from_json = |seq, value| host(seq, serde_json::from_value(value).unwrap());
+        let queued = |seq, request_id: &str| {
+            from_json(
+                seq,
+                serde_json::json!({"event": "ask_queued", "request_id": request_id,
+                    "tool_name": "Bash", "tool_use_id": "t"}),
+            )
+        };
+        let resolved = |seq, request_id: &str| {
+            from_json(
+                seq,
+                serde_json::json!({"event": "ask_resolved", "request_id": request_id,
+                    "resolution": {"kind": "timed_out", "message": "no"}}),
+            )
+        };
+        let events = [
+            host(
+                1,
+                HostEvent::Started {
+                    launch: Launch::New(id),
+                    cwd: dir.path().into(),
+                },
+            ),
+            user_sent(2, "a"),
+            request(3, "first"),
+            queued(4, "first"),
+            request(5, "second"),
+            queued(6, "second"),
+            resolved(7, "first"),
+            user_sent(8, "b"),
+            resolved(9, "second"),
+            user_sent(10, "c"),
+            request(11, "third"),
+            queued(12, "third"),
+            host(
+                13,
+                HostEvent::ChildExited {
+                    code: Some(0),
+                    stderr_tail: Vec::new(),
+                    reason: None,
+                },
+            ),
+            user_sent(14, "d"),
+        ];
+        for event in &events {
+            store.record_event(id, event);
+        }
+        let prelude = async |before, exchanges| {
+            let start = store.page_start(id, before, exchanges).await.unwrap();
+            let seqs: Vec<_> = start.prelude.iter().map(|event| event.seq).collect();
+            (start.first_seq, seqs)
+        };
+        // Resolved within the page, so still pending where it starts.
+        assert_eq!(prelude(None, 3).await, (8, vec![1, 5, 6]));
+        assert_eq!(prelude(None, 2).await, (10, vec![1]));
+        // The child's exit dropped the third.
+        assert_eq!(prelude(None, 1).await, (14, vec![1]));
     }
 
     #[tokio::test]

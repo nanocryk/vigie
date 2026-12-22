@@ -1641,6 +1641,12 @@ async fn long_discussion(server: &Server) -> (Uuid, Vec<Event>) {
             bodies.push(EventBody::Host(started.clone()));
         }
     }
+    let events = record(server, id, bodies).await;
+    (id, events)
+}
+
+/// Stores `bodies` as the events of `session`, numbered from 1.
+async fn record(server: &Server, session: Uuid, bodies: Vec<EventBody>) -> Vec<Event> {
     let store = server.manager.store();
     let events: Vec<Event> = bodies
         .into_iter()
@@ -1652,10 +1658,10 @@ async fn long_discussion(server: &Server) -> (Uuid, Vec<Event>) {
         })
         .collect();
     for event in &events {
-        store.record_event(id, event);
+        store.record_event(session, event);
     }
     store.flush().await.unwrap();
-    (id, events)
+    events
 }
 
 fn host_name(event: &Event) -> Option<String> {
@@ -1727,6 +1733,68 @@ async fn a_windowed_subscribe_sends_the_prelude_then_the_last_exchanges() {
     assert_eq!(client.synced, [last]);
     let sent = client.events.iter().find(|event| event.seq == first);
     assert!(sent.is_some_and(|event| host_event(event, "user_sent")));
+}
+
+#[tokio::test]
+async fn a_windowed_subscribe_sends_the_pending_asks_before_the_window() {
+    let server = Server::start(SCRIPT).await;
+    let id = server.seed_session(Utc::now(), None).await;
+    let user_sent = |text: &str| {
+        EventBody::Host(HostEvent::UserSent {
+            text: text.into(),
+            attachments: Vec::new(),
+            client_id: None,
+            mid_turn: false,
+        })
+    };
+    let ask = |request_id: &str| {
+        let request = json!({"type": "control_request", "request_id": request_id, "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"},
+            "tool_use_id": format!("tool-{request_id}"), "agent_id": "task_1",
+        }});
+        let queued = json!({"event": "ask_queued", "request_id": request_id, "tool_name": "Bash",
+            "tool_use_id": format!("tool-{request_id}"), "agent_id": "task_1"});
+        [
+            EventBody::Line(Box::new(Line {
+                raw: request.to_string(),
+                parsed: None,
+            })),
+            EventBody::Host(serde_json::from_value(queued).unwrap()),
+        ]
+    };
+    let resolved = json!({"event": "ask_resolved", "request_id": "answered",
+        "resolution": {"kind": "timed_out", "message": "no"}});
+
+    let mut bodies = vec![
+        EventBody::Host(HostEvent::Started {
+            launch: Launch::New(id),
+            cwd: server.cwd.clone(),
+        }),
+        user_sent("start an agent"),
+    ];
+    bodies.extend(ask("answered"));
+    bodies.extend(ask("pending"));
+    bodies.push(EventBody::Host(serde_json::from_value(resolved).unwrap()));
+    bodies.extend(["one", "two", "three"].map(user_sent));
+    record(&server, id, bodies).await;
+
+    let mut client = server.client().await;
+    client
+        .send(
+            &Subscription::Subscribe {
+                session: id,
+                after_seq: 0,
+                exchanges: Some(3),
+            }
+            .into(),
+        )
+        .await;
+    while client.synced.is_empty() {
+        client.pump().await;
+    }
+    assert_eq!(client.windows, [(8, false)]);
+    // `started`, the pending ask's request and `ask_queued`, then the window.
+    assert_eq!(seqs(&client.events), [1, 5, 6, 8, 9, 10]);
 }
 
 #[tokio::test]
