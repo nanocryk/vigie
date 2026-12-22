@@ -353,7 +353,7 @@ impl Store {
                      AND restart_reread_tokens IS ?4 AND restart_other_cost IS ?5)",
                 params![
                     session.to_string(),
-                    measure.window_start_tokens,
+                    measure.latest_start_tokens,
                     measure.seed_tokens,
                     measure.reread_tokens,
                     measure.other_cost_per_call
@@ -590,7 +590,7 @@ impl RawSession {
                 self.restart_other_cost,
             ) {
                 (Some(window), Some(seed), Some(reread), Some(other)) => Some(RestartMeasure {
-                    window_start_tokens: window,
+                    latest_start_tokens: window,
                     seed_tokens: seed,
                     reread_tokens: reread,
                     other_cost_per_call: other,
@@ -636,7 +636,7 @@ mod tests {
         } = fixture();
         assert_eq!(store.require_session(id).await.unwrap().restart, None);
         let measure = RestartMeasure {
-            window_start_tokens: 90_000,
+            latest_start_tokens: 90_000,
             seed_tokens: 2_000,
             reread_tokens: 10_000,
             other_cost_per_call: 1_234.5,

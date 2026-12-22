@@ -54,7 +54,7 @@ const HISTORY_SEARCH_DESCRIPTION: &str = "Search earlier vigie discussions for w
 
 const HISTORY_READ_DESCRIPTION: &str = "Read the exchanges around a message `history_search` found: the exchange holding it (a user message and the replies until the next one), with `before` exchanges before it and `after` exchanges after it. The hit is marked and cut past 2000 characters, the other messages past 600. A cut message ends with the seq and `from` that read on: with `from`, only that message is returned, from that character on.";
 
-const CONTEXT_USAGE_DESCRIPTION: &str = "Report how full your context is: tokens used, the context window, the share used and the autocompact threshold. In the main conversation it also says whether restarting the discussion with `restart_session` is worthwhile now: it is once the context is large, mostly older conversation, and a restart pays back within a few messages. A subagent gets its own context and no verdict: use it to wrap up before the context grows too large.";
+const CONTEXT_USAGE_DESCRIPTION: &str = "Report how full your context is: tokens used, the context window, the share used and the autocompact threshold. In the main conversation it also says whether restarting the discussion with `restart_session` is worthwhile now: it is once a restart would at least halve the context, most of it is older conversation, and the restart pays back within a few messages. A subagent gets its own context and no verdict: use it to wrap up before the context grows too large.";
 
 const RESTART_SESSION_DESCRIPTION: &str = "Restart this discussion in a fresh Claude session once this turn ends, dropping old context that no longer serves the work. The fresh session starts from a seed of the last exchanges, with `text` after it as its first message: say there what to pick up next. Call it only at a task boundary: the work committed, a plan step done, nothing half-read or half-edited. Never mid-task, even when a restart is worthwhile: the older context still serves the task under way. Main conversation only, and only after `context_usage` said in this same turn that restarting is worthwhile. End the turn right after calling it. Messages the user sends meanwhile wait for the end of the fresh session's first turn.";
 
@@ -423,8 +423,8 @@ fn context_usage(state: Option<&ContextState>) -> (String, Effect) {
         (Caller::Main, Some(Ok(advice))) => {
             lines.push(format!(
                 "Restart worthwhile: each message should cost about {:.1} times less after it, \
-                 paying back within {} messages; {:.0}% of the context is older than what a \
-                 restart keeps. Restart with `restart_session`, only at a task boundary.",
+                 paying back within {} messages; {:.0}% of the context is older than the latest \
+                 exchange. Restart with `restart_session`, only at a task boundary.",
                 advice.ratio,
                 advice.messages,
                 advice.stale_share * 100.0
@@ -1744,17 +1744,20 @@ mod tests {
             text(&handled),
             "Context: 412k of 1000k tokens (41%), autocompact at 900k.\nRestart worthwhile: \
              each message should cost about 8.0 times less after it, paying back within 3 \
-             messages; 75% of the context is older than what a restart keeps. Restart with \
+             messages; 75% of the context is older than the latest exchange. Restart with \
              `restart_session`, only at a task boundary."
         );
 
-        let small = Err(NoAdvice::SmallContext { percentage: 12.0 });
+        let small = Err(NoAdvice::SmallShrink {
+            current_tokens: 90_000,
+            restarted_tokens: 60_000,
+        });
         let handled = context_call(CONTEXT_USAGE, json!({}), &main_state(small));
         assert_eq!(handled.effect, Effect::Verdict(Worthwhile::No));
         assert!(
             text(&handled).ends_with(
-                "Restart not worthwhile: the context fills 12% of the window, under 40%: the \
-                 conversation likely still serves the task."
+                "Restart not worthwhile: a restart would take the context from 90k to about 60k \
+                 tokens, less than 2 times smaller."
             ),
             "{}",
             text(&handled)

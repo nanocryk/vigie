@@ -1802,7 +1802,7 @@ async fn the_main_conversation_restarts_after_a_worthwhile_verdict() {
             4,
             "Context: 400k of 1000k tokens (40%), autocompact at 900k.\nRestart worthwhile: \
              each message should cost about 8.0 times less after it, paying back within 2 \
-             messages; 75% of the context is older than what a restart keeps. Restart with \
+             messages; 75% of the context is older than the latest exchange. Restart with \
              `restart_session`, only at a task boundary.",
             false,
         ),
@@ -1845,7 +1845,7 @@ async fn the_main_conversation_restarts_after_a_worthwhile_verdict() {
     };
     store.record_context_usage(id, context).await.unwrap();
     let measure = RestartMeasure {
-        window_start_tokens: 327_000,
+        latest_start_tokens: 327_000,
         seed_tokens: 3_000,
         reread_tokens: 20_000,
         other_cost_per_call: 0.0,

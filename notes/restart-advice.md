@@ -9,21 +9,29 @@ Tapping the bar hides it on this device until the context shrinks below its size
 A restart with `continue` seeds the fresh session with the last `SEED_EXCHANGES` exchanges, truncated, tool results left out. The fresh session then reads again the files those exchanges touched.
 
 - `fixed`: the context categories of kind `used` except `Messages` (system prompt, tools, memory). A restart keeps them.
-- `window_start`: the prompt tokens of the first main request of the oldest seeded exchange, from the stored usage. Everything under it but `fixed` is conversation older than the seed. The window never reaches before the latest exchange whose first prompt is smaller than the previous one's: a restart, a compaction or a clear rebuilt the context there, and older prompts no longer describe it.
-- Stale share = (`window_start` - `fixed`) / `C`, with `C` the context used.
+- `latest_start`: the prompt tokens of the first main request of the latest exchange, from the stored usage. Everything under it but `fixed` is conversation older than that exchange. Only the latest exchange counts as current work: the seed keeps the others as truncated text, without their tool results, which make up most of the context.
+- Stale share = (`latest_start` - `fixed`) / `C`, with `C` the context used.
 - `S`, the restarted context = `fixed` + the seed text + the files touched in the seeded exchanges (Read, Edit, Write, MultiEdit, NotebookEdit), each sized by its largest Read result in the discussion, 0 when never read. Text is counted at 4 characters per token.
+
+The seeded exchanges measured here never reach before the latest exchange whose first prompt is smaller than the previous one's: a restart, a compaction or a clear rebuilt the context there.
 
 ## Cost
 
-Prices in base input units: cache read 0.1, 1 hour cache write 2, 5 minute write 1.25, output 5.
+Prices in base input units: 1 hour cache write 2, 5 minute write 1.25, output 5. The cache read price `r` depends on the model the CLI last reported applying:
 
-- Continuing, each call reads `C` from the cache; after a restart it reads `S`. The first call after the restart writes `S`. A restart pays back after `K* = 2 S / (0.1 (C - S))` calls.
+| Model | `r` |
+| --- | --- |
+| Opus 5.6, Opus 5.5, Sonnet 5.6, Sonnet 5.5 | 0.05 |
+| Fable 5.2, Fable 5.1 | 0.025 |
+| any other, or unknown | 0.1 |
+
+- Continuing, each call reads `C` from the cache; after a restart it reads `S`. The first call after the restart writes `S`. A restart pays back after `K* = 2 S / (r (C - S))` calls.
 - `other`: what a call costs besides reading the cache (input, cache writes, output), averaged over the main calls of the seeded exchanges. A restart does not change it.
-- Ratio = (`0.1 C + other`) / (`0.1 S + other`): how much less each call costs after a restart.
+- Ratio = (`r C + other`) / (`r S + other`): how much less each call costs after a restart.
 
 `K*` counts API calls; a message makes several (one per tool round trip). Messages = `ceil(K* / calls_per_message)`.
 
-A restart is worthwhile when the stale share is at least `STALE_MIN_SHARE`, messages at most `ADVICE_MAX_MESSAGES` and `C` at least `ADVICE_MIN_FILL` of the context window. The floor keeps working context: older messages often still serve the task under way, so a restart that pays back quickly is still not advised on a small context. The server decides, in `src/session/advice.rs`, from the context and the measures taken after each turn, and sends the positive verdict as the session's `restart_advice`. The banner shows it; the `context_usage` MCP tool reports it, with the reason when it is negative. Called during a turn, the tool counts the newest main prompt as `C`, while the categories and the measures stay those of the last turn's end.
+A restart is worthwhile when `C` is at least `ADVICE_MIN_SHRINK` (2) times `S`, the stale share at least `STALE_MIN_SHARE` and messages at most `ADVICE_MAX_MESSAGES`. The halving keeps working context: older messages often still serve the task under way, so a restart that drops little is not advised. The size of the context window plays no part: a call costs what it reads, whatever share of the window that fills, and the window the CLI reports can change within a discussion. The server decides, in `src/session/advice.rs`, from the context and the measures taken after each turn, and sends the positive verdict as the session's `restart_advice`. The banner shows it; the `context_usage` MCP tool reports it, with the reason when it is negative. Called during a turn, the tool counts the newest main prompt as `C`, while the categories and the measures stay those of the last turn's end: the running turn and the one before it both count as current work.
 
 ## Calls per message
 

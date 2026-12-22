@@ -83,8 +83,8 @@ struct Exchange {
 /// What the seeded exchanges tell about a restart, see `advice`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SeedWindow {
-    /// Prompt tokens when the oldest seeded exchange of the current context started.
-    pub start_prompt: Option<u64>,
+    /// Prompt tokens when the latest exchange that made a request started.
+    pub latest_start_prompt: Option<u64>,
     /// Characters of the largest Read result of each file the seeded exchanges touched.
     pub reread_chars: usize,
     /// Usage of the main requests of the seeded exchanges.
@@ -241,7 +241,10 @@ impl History {
             })
             .collect();
         SeedWindow {
-            start_prompt: window.iter().find_map(|exchange| exchange.start_prompt),
+            latest_start_prompt: window
+                .iter()
+                .rev()
+                .find_map(|exchange| exchange.start_prompt),
             reread_chars: touched.iter().filter_map(|path| read_chars.get(path)).sum(),
             calls: window
                 .iter()
@@ -656,7 +659,7 @@ mod tests {
         ));
 
         let window = History::from_events(&events).seed_window();
-        assert_eq!(window.start_prompt, Some(30_000));
+        assert_eq!(window.latest_start_prompt, Some(70_000));
         assert_eq!(window.reread_chars, 400);
         let outputs: Vec<u64> = window
             .calls
@@ -665,16 +668,21 @@ mod tests {
             .collect();
         assert_eq!(outputs, [50, 10, 10, 10, 10]);
 
+        // A message without a request yet leaves the start to the one before.
+        events.push(user(75, Value::String("eight".into())));
+        let window = History::from_events(&events).seed_window();
+        assert_eq!(window.latest_start_prompt, Some(70_000));
+
         // A smaller prompt means the context was rebuilt: nothing before it is kept.
         events.push(user(80, Value::String("after a compaction".into())));
         events.push(request(81, "m8", 5_000, 10, serde_json::json!([])));
         let window = History::from_events(&events).seed_window();
-        assert_eq!(window.start_prompt, Some(5_000));
+        assert_eq!(window.latest_start_prompt, Some(5_000));
         assert_eq!(window.reread_chars, 0);
         assert_eq!(window.calls.len(), 1);
 
         let empty = History::from_events(&[]).seed_window();
-        assert_eq!((empty.start_prompt, empty.calls.len()), (None, 0));
+        assert_eq!((empty.latest_start_prompt, empty.calls.len()), (None, 0));
     }
 
     #[test]

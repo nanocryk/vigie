@@ -33,7 +33,7 @@ export function RestartBanner({ session }: { session: SessionView | null }) {
       <button
         type="button"
         onClick={() => dismissAdvice(session.id, tokens)}
-        title={`${Math.round(advice.stale_share * 100)}% of the context is older than the last exchanges a restart keeps. Tap to hide until the context is rebuilt.`}
+        title={`${Math.round(advice.stale_share * 100)}% of the context is older than the latest exchange. Tap to hide until the context is rebuilt.`}
         className="flex w-full cursor-pointer items-center gap-2 bg-primary px-3 py-1.5 text-xs voice-ui text-primary-foreground"
       >
         <span className="flex-1 text-center">

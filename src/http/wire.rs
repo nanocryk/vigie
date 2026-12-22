@@ -429,6 +429,7 @@ impl SessionView {
                 row.context.as_ref(),
                 row.calls_per_message,
                 row.restart.as_ref(),
+                row.applied.model.as_deref(),
             )
             .ok(),
             context: row.context,

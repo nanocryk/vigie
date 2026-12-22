@@ -150,7 +150,7 @@ export interface ContextView {
 
 /** See `notes/restart-advice.md`. */
 export interface RestartAdvice {
-  /** Share of the context older than what a restart keeps, 0 to 1. */
+  /** Share of the context that is conversation older than the latest exchange, 0 to 1. */
   stale_share: number;
   /** Messages after which restarting first costs less. */
   messages: number;
