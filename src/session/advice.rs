@@ -28,6 +28,8 @@ pub const STALE_MIN_SHARE: f64 = 0.5;
 pub const ADVICE_MAX_MESSAGES: u32 = 10;
 /// A restart is advised when it makes the context at least this many times smaller.
 pub const ADVICE_MIN_SHRINK: f64 = 2.0;
+/// A restart is advised when it makes each call at least this many times cheaper.
+pub const ADVICE_MIN_RATIO: f64 = 1.5;
 /// The context category holding the conversation itself, dropped by a restart.
 const MESSAGES_CATEGORY: &str = "Messages";
 /// Characters per token, for text no request counted on its own.
@@ -90,6 +92,10 @@ pub enum NoAdvice {
     SlowPayback {
         messages: u32,
     },
+    /// Each call would cost less than `ADVICE_MIN_RATIO` times less.
+    SmallGain {
+        ratio: f64,
+    },
 }
 
 impl std::fmt::Display for NoAdvice {
@@ -114,6 +120,10 @@ impl std::fmt::Display for NoAdvice {
             Self::SlowPayback { messages } => write!(
                 formatter,
                 "a restart pays back only after {messages} messages, over {ADVICE_MAX_MESSAGES}"
+            ),
+            Self::SmallGain { ratio } => write!(
+                formatter,
+                "each message would cost only {ratio:.2} times less after a restart, under {ADVICE_MIN_RATIO}"
             ),
         }
     }
@@ -163,10 +173,14 @@ pub fn restart_advice(
         return Err(NoAdvice::SlowPayback { messages });
     }
     let other = measure.other_cost_per_call;
+    let ratio = (read_price * current + other) / (read_price * restarted + other);
+    if ratio < ADVICE_MIN_RATIO {
+        return Err(NoAdvice::SmallGain { ratio });
+    }
     Ok(RestartAdvice {
         stale_share,
         messages,
-        ratio: (read_price * current + other) / (read_price * restarted + other),
+        ratio,
     })
 }
 
@@ -386,6 +400,25 @@ mod tests {
                  times smaller"
             );
         }
+    }
+
+    #[test]
+    fn advice_needs_each_call_one_and_a_half_times_cheaper() {
+        // (20k + 25k) / (5k + 25k).
+        let half = context(200_000, 1_000_000);
+        assert_eq!(
+            advice(&half, 5.0, &measure(177_000, 25_000.0))
+                .unwrap()
+                .ratio,
+            1.5
+        );
+        // (20k + 45k) / (5k + 45k).
+        let small = advice(&half, 5.0, &measure(177_000, 45_000.0)).unwrap_err();
+        assert_eq!(small, NoAdvice::SmallGain { ratio: 1.3 });
+        assert_eq!(
+            small.to_string(),
+            "each message would cost only 1.30 times less after a restart, under 1.5"
+        );
     }
 
     #[test]
