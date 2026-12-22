@@ -178,19 +178,25 @@ describe("cacheGauge", () => {
 
 describe("contextTone", () => {
   it("warns as the context fills", () => {
-    const context = (percentage: number) => ({
-      used_tokens: 0,
-      max_tokens: 1,
-      percentage,
-      source: "estimate" as const,
-      autocompact_threshold: null,
-      categories: [],
-    });
-    expect(contextTone(context(3))).toBe("ok");
-    expect(contextTone(context(49))).toBe("ok");
-    expect(contextTone(context(50))).toBe("high");
-    expect(contextTone(context(69))).toBe("high");
-    expect(contextTone(context(70))).toBe("full");
+    const tone = (used_tokens: number, max_tokens: number) =>
+      contextTone({
+        used_tokens,
+        max_tokens,
+        percentage: (used_tokens / max_tokens) * 100,
+        source: "estimate",
+        autocompact_threshold: null,
+        categories: [],
+      });
+    // A small window: 50% and 70% of it.
+    expect(tone(99_000, 200_000)).toBe("ok");
+    expect(tone(100_000, 200_000)).toBe("high");
+    expect(tone(139_000, 200_000)).toBe("high");
+    expect(tone(140_000, 200_000)).toBe("full");
+    // A large one: 200k and 280k tokens.
+    expect(tone(199_000, 1_000_000)).toBe("ok");
+    expect(tone(200_000, 1_000_000)).toBe("high");
+    expect(tone(279_000, 1_000_000)).toBe("high");
+    expect(tone(280_000, 1_000_000)).toBe("full");
   });
 });
 

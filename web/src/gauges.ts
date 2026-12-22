@@ -119,9 +119,15 @@ export function cacheGauge(
 
 export type ContextTone = "ok" | "high" | "full";
 
+/** A tone starts at a share of the window or at a token count, whichever comes first. */
+const HIGH_CONTEXT = { share: 0.5, tokens: 200_000 };
+const FULL_CONTEXT = { share: 0.7, tokens: 280_000 };
+
 export function contextTone(context: ContextView): ContextTone {
-  if (context.percentage >= 70) return "full";
-  if (context.percentage >= 50) return "high";
+  const reaches = ({ share, tokens }: typeof HIGH_CONTEXT) =>
+    context.used_tokens >= Math.min(share * context.max_tokens, tokens);
+  if (reaches(FULL_CONTEXT)) return "full";
+  if (reaches(HIGH_CONTEXT)) return "high";
   return "ok";
 }
 

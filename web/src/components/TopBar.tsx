@@ -8,7 +8,6 @@ import {
   cacheGauge,
   cacheTickStep,
   contextTone,
-  formatPercent,
   formatSpan,
   formatTokens,
   isStale,
@@ -244,8 +243,10 @@ function AccountColumn({ usage, now }: { usage: UsageSnapshot | null; now: numbe
   );
 }
 
+/** The tokens used, over a bar showing their share of the window. */
 function ContextRow({ context }: { context: ContextView | null }) {
   const percentage = useTweened(context?.percentage ?? 0);
+  const used = useTweened(context?.used_tokens ?? 0);
   if (context === null) return <EmptyRow label="ctx" />;
   const tone = contextTone(context);
   return (
@@ -256,7 +257,7 @@ function ContextRow({ context }: { context: ContextView | null }) {
           style={{ width: `${Math.min(100, percentage)}%` }}
         />
       </div>
-      <Figures main={formatPercent(percentage)} className={CONTEXT_TEXT[tone]} />
+      <Figures main={formatTokens(used)} className={CONTEXT_TEXT[tone]} />
     </Row>
   );
 }
