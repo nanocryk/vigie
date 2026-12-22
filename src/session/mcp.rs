@@ -56,7 +56,7 @@ const HISTORY_READ_DESCRIPTION: &str = "Read the exchanges around a message `his
 
 const CONTEXT_USAGE_DESCRIPTION: &str = "Report how full your context is: tokens used, the context window, the share used and the autocompact threshold. In the main conversation it also says whether restarting the discussion with `restart_session` is worthwhile now: it is once a restart would at least halve the context, most of it is older conversation, the restart pays back within a few messages, and each message then costs clearly less. A subagent gets its own context and no verdict: use it to wrap up before the context grows too large.";
 
-const RESTART_SESSION_DESCRIPTION: &str = "Restart this discussion in a fresh Claude session once this turn ends, dropping old context that no longer serves the work. The fresh session starts from a seed of the last exchanges, with `text` after it as its first message: say there what to pick up next. Call it only at a task boundary: the work committed, a plan step done, nothing half-read or half-edited. Never mid-task, even when a restart is worthwhile: the older context still serves the task under way. Main conversation only, and only after `context_usage` said in this same turn that restarting is worthwhile. End the turn right after calling it. Messages the user sends meanwhile wait for the end of the fresh session's first turn.";
+const RESTART_SESSION_DESCRIPTION: &str = "Restart this discussion in a fresh Claude session once this turn ends, dropping old context that no longer serves the work. The fresh session starts from a seed of the last exchanges, with `text` after it as its first message: the task to start. Call it only as a new task starts, before any work on it: the user's message asks for one, or the next step of work already agreed begins. Never at the end of a task: the user may not plan to go on. Never mid-task, even when a restart is worthwhile: the older context still serves the task under way. Main conversation only, and only after `context_usage` said in this same turn that restarting is worthwhile. End the turn right after calling it. Messages the user sends meanwhile wait for the end of the fresh session's first turn.";
 
 const RESTART_SCHEDULED: &str =
     "Restart scheduled: it happens once no turn runs in any session, so end this turn now.";
@@ -383,7 +383,7 @@ fn restart_session_tool() -> Value {
             "properties": {
                 "text": {
                     "type": "string",
-                    "description": "The first message of the fresh session, after the seed: what to pick up next.",
+                    "description": "The first message of the fresh session, after the seed: the task to start, with the user's request word for word, the paths of its attached files, and the details of earlier messages it depends on.",
                 },
             },
         },
@@ -424,7 +424,8 @@ fn context_usage(state: Option<&ContextState>) -> (String, Effect) {
             lines.push(format!(
                 "Restart worthwhile: each message should cost about {:.1} times less after it, \
                  paying back within {} messages; {:.0}% of the context is older than the latest \
-                 exchange. Restart with `restart_session`, only at a task boundary.",
+                 exchange. Restart with `restart_session`, only as a new task starts, never at \
+                 the end of one.",
                 advice.ratio,
                 advice.messages,
                 advice.stale_share * 100.0
@@ -1745,7 +1746,7 @@ mod tests {
             "Context: 412k of 1000k tokens (41%), autocompact at 900k.\nRestart worthwhile: \
              each message should cost about 8.0 times less after it, paying back within 3 \
              messages; 75% of the context is older than the latest exchange. Restart with \
-             `restart_session`, only at a task boundary."
+             `restart_session`, only as a new task starts, never at the end of one."
         );
 
         let small = Err(NoAdvice::SmallShrink {

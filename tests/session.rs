@@ -1803,7 +1803,7 @@ async fn the_main_conversation_restarts_after_a_worthwhile_verdict() {
             "Context: 400k of 1000k tokens (40%), autocompact at 900k.\nRestart worthwhile: \
              each message should cost about 8.0 times less after it, paying back within 2 \
              messages; 75% of the context is older than the latest exchange. Restart with \
-             `restart_session`, only at a task boundary.",
+             `restart_session`, only as a new task starts, never at the end of one.",
             false,
         ),
         call(

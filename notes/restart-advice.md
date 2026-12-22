@@ -6,6 +6,10 @@ Tapping the bar hides it on this device until the context shrinks below its size
 
 The `ctx` gauge shows the tokens used, over a bar of their share of the window. It turns orange while a restart is advised, the bar tapped away or not, and red from 80% of the autocompact threshold (of the window when the CLI gives none), when an automatic summary is near.
 
+## When Claude restarts
+
+Claude restarts a discussion itself (`restart_session`) only as a new task starts: the user's message asks for one, or the next step of work already agreed begins. It checks `context_usage` before reading or editing anything for the task, and the fresh session starts on that task, given the user's request word for word. The end of a task restarts nothing and offers nothing: the user may not plan to go on, and the restart would be paid for no message. The rule is in the MCP server's instructions (`src/session/instructions.md`) and the tools' descriptions; the server does not enforce it.
+
 ## What a restart drops
 
 A restart with `continue` seeds the fresh session with the last `SEED_EXCHANGES` exchanges, truncated, tool results left out. The fresh session then reads again the files those exchanges touched.
