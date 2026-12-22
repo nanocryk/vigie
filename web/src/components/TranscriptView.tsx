@@ -808,23 +808,25 @@ function PendingView({
         <Markdown text={pending.text} />
         <BubbleFiles paths={pending.attachments} side="user" />
       </UserBubble>
-      <div className="flex justify-end gap-3 text-xs voice-ui">
+      <div className="flex items-center justify-end gap-3 text-xs voice-ui">
         {pending.status === "failed" ? (
           <>
-            <span className="text-destructive">{pending.error ?? "Not sent"}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere] text-destructive">
+              {pending.error ?? "Not sent"}
+            </span>
             <button
               type="button"
-              className="text-primary underline"
+              className="h-11 shrink-0 rounded-[5px] border border-primary bg-primary px-4 text-sm text-primary-foreground"
               onClick={() => onRetry(pending)}
             >
-              retry
+              Retry
             </button>
             <button
               type="button"
-              className="text-muted-foreground underline"
+              className="h-11 shrink-0 rounded-[5px] border px-4 text-sm hover:bg-muted"
               onClick={() => onDismiss(pending)}
             >
-              dismiss
+              Dismiss
             </button>
           </>
         ) : (
