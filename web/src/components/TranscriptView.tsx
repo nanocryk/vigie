@@ -19,7 +19,8 @@ import { useClock, useNow } from "@/components/useNow";
 import { DIFF_TOOLS, type FileDiff, changeSummary, toolDiff } from "@/diff";
 import { formatDuration, formatExact, formatStamp } from "@/format";
 import { AttachmentChip, LatestHashes } from "@/components/Attachments";
-import { changeExplorer, openFileInLastFree } from "@/files";
+import { ChevronIcon } from "@/components/Explorer";
+import { type TaskOutput, changeExplorer, openFileInLastFree } from "@/files";
 import { formatSpan } from "@/gauges";
 import { CLAUDE_SECTION } from "@/claudeLogin";
 import { navigate } from "@/route";
@@ -32,6 +33,7 @@ import {
   type TaskEndStatus,
   type ToolStatus,
   latestHashes,
+  liveTask,
   planFileName,
   quietWork,
   relayFailureText,
@@ -98,51 +100,88 @@ const STOP_BUTTON =
 /** Stops one tool call run as a task; no button without a provider. */
 const StopToolTask = createContext<((taskId: string) => Promise<void>) | null>(null);
 
-/** One row per background task: "In background" during a turn, "Waiting for" once it ended. */
+/** `task_type` of a command, the only kind of task with an output to show. */
+const LOCAL_BASH = "local_bash";
+
+/**
+ * One row per background task: "In background" during a turn, "Waiting for" once
+ * it ended. A command's row unfolds to its live output.
+ */
 function BackgroundRows({
   tasks,
   waiting,
   onStop,
+  readOutput,
 }: {
   tasks: readonly BackgroundView[];
   /** The turn ended and Claude waits for these to continue. */
   waiting: boolean;
   onStop: (taskId: string) => Promise<void>;
+  readOutput: ReadTaskOutput;
 }) {
   const now = useClock(1000);
   const { stopping, error, stop } = useStopTask(onStop);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (taskId: string) =>
+    setUnfolded((current) => {
+      const next = new Set(current);
+      if (!next.delete(taskId)) next.add(taskId);
+      return next;
+    });
   // Full-width bars, like the restart divider.
   return (
     <div className="-mx-3 space-y-px pt-2">
       {tasks.map((task) => {
         const started = Date.parse(task.started_at);
-        return (
-          <div
-            key={task.task_id}
-            className="flex items-center gap-2 bg-muted px-3 py-1.5 text-xs voice-ui text-foreground"
-          >
-            <span className="min-w-0 flex-1 truncate">
-              <span className="text-muted-foreground">
-                {waiting ? "Waiting for: " : "In background: "}
-              </span>
-              {task.description ?? task.task_id}
-              <span className="text-muted-foreground">
-                {Number.isNaN(started) ? "" : ` · ${formatSpan(now - started)}`}
-              </span>
-              {waiting && (
-                <span className="ml-1.5">
-                  <Dots />
-                </span>
-              )}
+        const open = unfolded.has(task.task_id);
+        const label = (
+          <span className="min-w-0 flex-1 truncate">
+            <span className="text-muted-foreground">
+              {waiting ? "Waiting for: " : "In background: "}
             </span>
-            <button
-              type="button"
-              disabled={stopping.has(task.task_id)}
-              onClick={() => stop(task.task_id)}
-              className={`${STOP_BUTTON} px-2 py-0.5`}
-            >
-              {stopping.has(task.task_id) ? "Stopping..." : "Stop"}
-            </button>
+            {task.description ?? task.task_id}
+            <span className="text-muted-foreground">
+              {Number.isNaN(started) ? "" : ` · ${formatSpan(now - started)}`}
+            </span>
+            {waiting && (
+              <span className="ml-1.5">
+                <Dots />
+              </span>
+            )}
+          </span>
+        );
+        return (
+          <div key={task.task_id} className="bg-muted px-3 text-xs voice-ui text-foreground">
+            <div className="flex items-center gap-2">
+              {task.task_type === LOCAL_BASH ? (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => toggle(task.task_id)}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 py-1.5 text-left"
+                >
+                  <ChevronIcon
+                    className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`}
+                  />
+                  {label}
+                </button>
+              ) : (
+                <div className="flex min-w-0 flex-1 py-1.5">{label}</div>
+              )}
+              <button
+                type="button"
+                disabled={stopping.has(task.task_id)}
+                onClick={() => stop(task.task_id)}
+                className={`${STOP_BUTTON} px-2 py-0.5`}
+              >
+                {stopping.has(task.task_id) ? "Stopping..." : "Stop"}
+              </button>
+            </div>
+            {open && (
+              <div className="pb-2">
+                <LiveOutput taskId={task.task_id} read={readOutput} />
+              </div>
+            )}
           </div>
         );
       })}
@@ -235,6 +274,73 @@ function ToolOutput({ item }: { item: ToolItem }) {
   );
 }
 
+/** Reads a running task's output; null when it has none. */
+type ReadTaskOutput = (taskId: string) => Promise<TaskOutput | null>;
+
+const TaskOutputReader = createContext<ReadTaskOutput | null>(null);
+
+const LIVE_OUTPUT_PERIOD_MS = 1000;
+
+/** The end of a running command's output, refreshed while mounted and the page is visible. */
+function LiveOutput({ taskId, read }: { taskId: string; read: ReadTaskOutput }) {
+  const [output, setOutput] = useState<TaskOutput | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const panel = useRef<HTMLPreElement>(null);
+  const following = useRef(true);
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const poll = async () => {
+      if (document.visibilityState === "visible") {
+        try {
+          const next = await read(taskId);
+          if (stopped) return;
+          setError(null);
+          // The file goes with the command's end: what was read stays until the result is in.
+          if (next !== null) {
+            setOutput((shown) =>
+              shown?.text === next.text && shown.truncated === next.truncated ? shown : next,
+            );
+          }
+        } catch (err) {
+          if (stopped) return;
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      }
+      timer = setTimeout(() => void poll(), LIVE_OUTPUT_PERIOD_MS);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [taskId, read]);
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (element !== null && following.current) element.scrollTop = element.scrollHeight;
+  }, [output]);
+  return (
+    <div className="space-y-1">
+      <div className="text-xs voice-ui text-muted-foreground">
+        {output?.truncated === true ? "live output, last lines" : "live output"}
+      </div>
+      <pre
+        ref={panel}
+        onScroll={(event) => {
+          const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+          following.current = scrollHeight - scrollTop - clientHeight <= BOTTOM_SLACK;
+        }}
+        className={PANEL}
+      >
+        {output === null || output.text === "" ? "(no output yet)" : output.text}
+      </pre>
+      {error !== null && (
+        <p className="text-xs voice-ui text-destructive">Live output failed: {error}</p>
+      )}
+    </div>
+  );
+}
+
 function ToolInput({ item }: { item: ToolItem }) {
   return (
     <details>
@@ -275,15 +381,17 @@ function ToolRow({
   item,
   stamp,
   awaiting,
-  taskId,
+  liveTaskId,
 }: {
   item: ToolItem;
   /** Shown at the row's end; null hides it. */
   stamp: string | null;
   awaiting: boolean;
-  /** The task running the call, while it runs; null when it is not one. */
-  taskId: string | null;
+  /** The task running the call or left in the background by it, while it runs. */
+  liveTaskId: string | null;
 }) {
+  const [open, setOpen] = useState(false);
+  const readOutput = useContext(TaskOutputReader);
   const plan = DIFF_TOOLS.has(item.name) ? planFileName(item.input) : null;
   const diff = useMemo(
     () =>
@@ -312,7 +420,10 @@ function ToolRow({
     <div
       className={`rounded-r-[5px] border-l-2 text-sm ${planApproval ? "border-mode-plan bg-mode-plan/15" : "border-ring"}`}
     >
-      <details className="group rounded-r-[5px] open:bg-muted open:pb-2">
+      <details
+        className="group rounded-r-[5px] open:bg-muted open:pb-2"
+        onToggle={(event) => setOpen(event.currentTarget.open)}
+      >
         <summary className={TOOL_SUMMARY}>
           <StatusMark status={item.status} />
           <span className="shrink-0 voice-ui">
@@ -326,11 +437,16 @@ function ToolRow({
             {plan ?? item.summary}
           </span>
           {stamp !== null && <span className={`${STAMP} ml-auto shrink-0 pl-2`}>{stamp}</span>}
-          {taskId !== null && <ToolStop taskId={taskId} alone={stamp === null} />}
+          {liveTaskId !== null && item.status === "running" && (
+            <ToolStop taskId={liveTaskId} alone={stamp === null} />
+          )}
         </summary>
         <div className="mt-1 mr-2 ml-9 space-y-2">
           {timing !== null && <div className={STAMP}>{timing}</div>}
           <ToolOutput item={item} />
+          {open && liveTaskId !== null && readOutput !== null && (
+            <LiveOutput taskId={liveTaskId} read={readOutput} />
+          )}
           {item.attached !== null && (
             <details>
               <summary className="cursor-pointer text-xs voice-ui text-muted-foreground">
@@ -604,14 +720,14 @@ const ItemView = memo(function ItemView({
   now,
   toolTime,
   awaiting,
-  taskId,
+  liveTaskId,
   thinkingNow,
   glow,
   onOpen,
 }: {
   item: Item;
-  /** A running tool row's task, stoppable from the row. */
-  taskId: string | null;
+  /** A tool row's task while it runs, whose output shows in the row. */
+  liveTaskId: string | null;
   /** A user or Claude bubble drawing the eye. */
   glow: Glow | null;
   /** Switches to an agent's discussion, or to the main one with null. */
@@ -699,7 +815,7 @@ const ItemView = memo(function ItemView({
           item={item}
           stamp={toolTime && item.time !== null ? formatStamp(item.time, now) : null}
           awaiting={awaiting}
-          taskId={taskId}
+          liveTaskId={liveTaskId}
         />
       );
     case "notice": {
@@ -972,7 +1088,9 @@ export function TranscriptView({
   background,
   onStopTask,
   toolTasks,
+  runningBackground,
   onStopTool,
+  readTaskOutput,
   bottomRequest,
   held,
   heldActions,
@@ -1011,8 +1129,12 @@ export function TranscriptView({
   onStopTask: (taskId: string) => Promise<void>;
   /** Task id of each tool call run as a task, by tool use id: running ones get a Stop button. */
   toolTasks: ReadonlyMap<string, string>;
+  /** Ids of the background tasks still running, whichever discussion is shown. */
+  runningBackground: ReadonlySet<string>;
   /** Stops a running tool call's task; kept stable. */
   onStopTool: (taskId: string) => Promise<void>;
+  /** Reads what a running task has written so far; kept stable. */
+  readTaskOutput: ReadTaskOutput;
   /** Each change scrolls the view to its bottom. */
   bottomRequest: number;
   /** Messages kept until sent, pinned under everything else but `end`. */
@@ -1263,34 +1385,32 @@ export function TranscriptView({
             <LatestHashes.Provider value={attachedHashes}>
               <OpenDiff.Provider value={onOpenDiff}>
                 <StopToolTask.Provider value={onStopTool}>
-                  {items.map((item, index) => (
-                    <ItemView
-                      key={item.key}
-                      item={item}
-                      onOpen={onOpen}
-                      last={index === lastUser && pending.length === 0}
-                      now={now}
-                      toolTime={item.kind === "tool" && toolTimeVisible(items, index)}
-                      awaiting={item.kind === "tool" && awaiting.has(item.toolUseId)}
-                      taskId={
-                        item.kind === "tool" && item.status === "running"
-                          ? (toolTasks.get(item.toolUseId) ?? null)
-                          : null
-                      }
-                      thinkingNow={
-                        item.kind === "thinking" && turnOpen && index === items.length - 1
-                      }
-                      glow={glow?.key === item.key ? glow.phase : null}
-                    />
-                  ))}
-                  {pending.map((send) => (
-                    <PendingView
-                      key={send.id}
-                      pending={send}
-                      onRetry={onRetry}
-                      onDismiss={onDismiss}
-                    />
-                  ))}
+                  <TaskOutputReader.Provider value={readTaskOutput}>
+                    {items.map((item, index) => (
+                      <ItemView
+                        key={item.key}
+                        item={item}
+                        onOpen={onOpen}
+                        last={index === lastUser && pending.length === 0}
+                        now={now}
+                        toolTime={item.kind === "tool" && toolTimeVisible(items, index)}
+                        awaiting={item.kind === "tool" && awaiting.has(item.toolUseId)}
+                        liveTaskId={liveTask(item, toolTasks, runningBackground)}
+                        thinkingNow={
+                          item.kind === "thinking" && turnOpen && index === items.length - 1
+                        }
+                        glow={glow?.key === item.key ? glow.phase : null}
+                      />
+                    ))}
+                    {pending.map((send) => (
+                      <PendingView
+                        key={send.id}
+                        pending={send}
+                        onRetry={onRetry}
+                        onDismiss={onDismiss}
+                      />
+                    ))}
+                  </TaskOutputReader.Provider>
                 </StopToolTask.Provider>
               </OpenDiff.Provider>
             </LatestHashes.Provider>
@@ -1304,7 +1424,12 @@ export function TranscriptView({
             </div>
           )}
           {background.length > 0 && (
-            <BackgroundRows tasks={background} waiting={!turnOpen} onStop={onStopTask} />
+            <BackgroundRows
+              tasks={background}
+              waiting={!turnOpen}
+              onStop={onStopTask}
+              readOutput={readTaskOutput}
+            />
           )}
           <OpenAttachment.Provider value={onOpenAttachment}>
             <HeldList held={held} actions={heldActions} />

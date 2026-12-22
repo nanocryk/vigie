@@ -291,6 +291,22 @@ export function quietWork(items: readonly Item[], turnOpen: boolean): boolean {
 }
 
 /**
+ * The task whose output a tool row can show live; null once it is over. A
+ * background command's call ends as soon as it starts, so `background`, the ids
+ * of the background tasks still running, keeps its row live.
+ */
+export function liveTask(
+  item: Item,
+  toolTasks: ReadonlyMap<string, string>,
+  background: ReadonlySet<string>,
+): string | null {
+  if (item.kind !== "tool") return null;
+  const taskId = toolTasks.get(item.toolUseId);
+  if (taskId === undefined) return null;
+  return item.status === "running" || background.has(taskId) ? taskId : null;
+}
+
+/**
  * The text Claude wrote before tool call `toolUseId` in the same message, in
  * whichever discussion holds it; null when that message has none.
  */

@@ -113,6 +113,10 @@ pub fn build_app(state: AppState) -> Router {
             "/api/sessions/{id}/upload",
             post(upload::upload_route).layer(DefaultBodyLimit::max(upload::MAX_UPLOAD_BYTES)),
         )
+        .route(
+            "/api/sessions/{id}/tasks/{task_id}/output",
+            get(files::task_output_route),
+        )
         .route("/api/usage", get(api::usage))
         .route("/api/catalog", get(api::catalog))
         .route("/api/commands/recent", get(api::recent_commands))
@@ -264,6 +268,7 @@ mod auth_gate_tests {
             (Method::POST, "/api/sessions"),
             (Method::POST, "/api/sessions/scratch"),
             (Method::POST, "/api/sessions/anything/upload"),
+            (Method::GET, "/api/sessions/anything/tasks/b1/output"),
             (Method::GET, "/api/usage"),
             (Method::GET, "/api/catalog"),
             (Method::GET, "/api/commands/recent"),

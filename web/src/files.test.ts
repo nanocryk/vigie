@@ -21,6 +21,7 @@ import {
   parseFileView,
   parseListing,
   parseStoredState,
+  parseTaskOutput,
   pruneSessionTabs,
   selectLastFree,
   selectTab,
@@ -85,6 +86,12 @@ describe("parsers", () => {
     );
     expect(parseFileView({ ...base, kind: "image" }, "f").kind).toBe("image");
     expect(() => parseFileView({ ...base, kind: "video" }, "f")).toThrow(/f\.kind/);
+  });
+
+  it("parses a task's output and names a bad field", () => {
+    const output = { text: "ok\n", truncated: true };
+    expect(parseTaskOutput(output, "o")).toEqual(output);
+    expect(() => parseTaskOutput({ text: "ok" }, "o")).toThrow(/o\.truncated/);
   });
 });
 

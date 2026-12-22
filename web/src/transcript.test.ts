@@ -33,6 +33,7 @@ import {
   historyReadSummary,
   historyScope,
   latestHashes,
+  liveTask,
   parseTaskNotification,
   planFileName,
   quietWork,
@@ -1239,6 +1240,31 @@ describe("subagents", () => {
       ["u1", "b1"],
       ["u2", "b2"],
     ]);
+  });
+
+  it("keeps a command live while it runs, a background one until its task ends", () => {
+    const call = (status: "running" | "ok"): Item => ({
+      kind: "tool",
+      key: "k",
+      seq: 0,
+      messageId: null,
+      toolUseId: "u1",
+      name: "Bash",
+      summary: "npm test",
+      input: { command: "npm test" },
+      status,
+      output: null,
+      result: undefined,
+      time: null,
+      endTime: null,
+      attached: null,
+    });
+    const tasks = new Map([["u1", "b1"]]);
+    const none = new Set<string>();
+    expect(liveTask(call("running"), tasks, none)).toBe("b1");
+    expect(liveTask(call("ok"), tasks, none)).toBeNull();
+    expect(liveTask(call("ok"), tasks, new Set(["b1"]))).toBe("b1");
+    expect(liveTask(call("running"), new Map(), new Set(["b1"]))).toBeNull();
   });
 
   it("a faithful relay is hidden from the main discussion and shows in the agent's view", () => {

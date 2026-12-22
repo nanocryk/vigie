@@ -1,15 +1,16 @@
 //! Read-mostly filesystem routes behind the file explorer: listing, places,
 //! file content, image bytes and folder creation. Sessions already reach the
-//! whole machine, so browsing is not confined to a root.
+//! whole machine, so browsing is not confined to a root. Also serves the live
+//! output of the commands Claude runs.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use axum::{
     Json,
     body::Body,
-    extract::{Query, Request},
+    extract::{self, Query, Request, State},
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -17,7 +18,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tower_http::services::ServeFile;
+use uuid::Uuid;
 
+use crate::AppState;
 use crate::http::api::ApiError;
 use crate::paths::is_network_path;
 use crate::session::attachments::{digest_hex, file_hash};
@@ -26,6 +29,8 @@ use crate::session::attachments::{digest_hex, file_hash};
 pub const TEXT_MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// Largest image served inline, so one tap cannot pull a huge asset over a phone link.
 pub const IMAGE_MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// How much of the end of a task's output is served, small enough to poll over a phone link.
+pub const TASK_OUTPUT_MAX_BYTES: u64 = 32 * 1024;
 /// A NUL byte in this prefix marks a file as binary.
 const SNIFF_BYTES: usize = 8 * 1024;
 
@@ -324,6 +329,73 @@ pub fn read_file(raw: &str) -> Result<FileView, FsError> {
         modified: meta.modified().ok().map(DateTime::<Utc>::from),
         content,
     })
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct TaskOutput {
+    pub text: String,
+    /// Earlier output was left out.
+    pub truncated: bool,
+}
+
+/// The output file of `task_id` under `root`, the CLI's temp folder. Its
+/// project folders are named in several ways, so each one is tried.
+fn task_output_file(root: &Path, claude_session: Uuid, task_id: &str) -> Result<PathBuf, FsError> {
+    let plain = |character: char| character.is_ascii_alphanumeric() || "-_".contains(character);
+    if task_id.is_empty() || !task_id.chars().all(plain) {
+        return Err(FsError::BadName("bad_task_id"));
+    }
+    let relative = Path::new(&claude_session.to_string())
+        .join("tasks")
+        .join(format!("{task_id}.output"));
+    std::fs::read_dir(root)?
+        .flatten()
+        .map(|project| project.path().join(&relative))
+        .find(|path| path.is_file())
+        .ok_or(FsError::NotFound)
+}
+
+/// The end of a file still being written, from its first whole line when cut.
+fn read_tail(path: &Path, max_bytes: u64) -> io::Result<TaskOutput> {
+    let mut file = std::fs::File::open(path)?;
+    let start = file.metadata()?.len().saturating_sub(max_bytes);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(max_bytes).read_to_end(&mut bytes)?;
+    let truncated = start > 0;
+    let first_line = if truncated {
+        bytes
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(0, |newline| newline + 1)
+    } else {
+        0
+    };
+    Ok(TaskOutput {
+        text: String::from_utf8_lossy(&bytes[first_line..]).into_owned(),
+        truncated,
+    })
+}
+
+pub async fn task_output_route(
+    State(state): State<AppState>,
+    extract::Path((id, task_id)): extract::Path<(Uuid, String)>,
+) -> Result<Json<TaskOutput>, ApiError> {
+    let row = state
+        .manager
+        .store()
+        .session(id)
+        .await
+        .map_err(|err| ApiError::internal("find session", err))?
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "unknown_session"))?;
+    let claude_session = row.launch.claude_session_id();
+    let output = blocking(move || {
+        let root = std::env::temp_dir().join("claude");
+        let path = task_output_file(&root, claude_session, &task_id)?;
+        Ok::<_, FsError>(read_tail(&path, TASK_OUTPUT_MAX_BYTES)?)
+    })
+    .await?;
+    Ok(Json(output))
 }
 
 /// Creates `name` inside `parent` and returns the new folder's path.
@@ -726,6 +798,50 @@ mod tests {
         bytes.pop();
         assert_eq!(decode_text(bytes.clone(), true).as_deref(), Some("ééé"));
         assert_eq!(decode_text(bytes, false), None);
+    }
+
+    #[test]
+    fn a_task_output_is_found_by_session_and_task_in_any_project_folder() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let session = Uuid::new_v4();
+        std::fs::create_dir(tmp.path().join("other-project")).expect("mkdir");
+        let tasks = tmp
+            .path()
+            .join("a230bfa564e95214")
+            .join(session.to_string())
+            .join("tasks");
+        std::fs::create_dir_all(&tasks).expect("mkdir");
+        let file = tasks.join("b1x.output");
+        std::fs::write(&file, "hi").expect("write");
+
+        let find = |session, task_id: &str| task_output_file(tmp.path(), session, task_id);
+        assert_eq!(find(session, "b1x").expect("found"), file);
+        assert!(matches!(find(session, "b2"), Err(FsError::NotFound)));
+        assert!(matches!(
+            find(Uuid::new_v4(), "b1x"),
+            Err(FsError::NotFound)
+        ));
+        for bad in ["", "../tasks/b1x", r"..\b1x", "b1x.output"] {
+            assert!(
+                matches!(find(session, bad), Err(FsError::BadName(_))),
+                "accepted {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tail_starts_at_its_first_whole_line_when_cut() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let file = tmp.path().join("b1.output");
+        let tail = |content: &str, max_bytes| {
+            std::fs::write(&file, content).expect("write");
+            let output = read_tail(&file, max_bytes).expect("read");
+            (output.text, output.truncated)
+        };
+        assert_eq!(tail("", 8), (String::new(), false));
+        assert_eq!(tail("one\ntwo\n", 8), ("one\ntwo\n".into(), false));
+        assert_eq!(tail("one\ntwo\nthree", 8), ("three".into(), true));
+        assert_eq!(tail("0123456789", 4), ("6789".into(), true));
     }
 
     #[test]

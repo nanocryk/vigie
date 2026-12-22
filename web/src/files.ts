@@ -213,6 +213,28 @@ export async function fetchHash(path: string): Promise<string | null> {
   return str(record(await response.json(), "hash"), "hash", "hash");
 }
 
+/** The end of what a running command has written so far. */
+export interface TaskOutput {
+  text: string;
+  /** Earlier output was left out. */
+  truncated: boolean;
+}
+
+export function parseTaskOutput(raw: unknown, label: string): TaskOutput {
+  const value = record(raw, label);
+  return { text: str(value, "text", label), truncated: bool(value, "truncated", label) };
+}
+
+/** Null while the task has no output file: not started writing, or over. */
+export async function fetchTaskOutput(session: string, taskId: string): Promise<TaskOutput | null> {
+  const response = await fetch(
+    `api/sessions/${encodeURIComponent(session)}/tasks/${encodeURIComponent(taskId)}/output`,
+  );
+  if (response.status === 404) return null;
+  await check(response);
+  return parseTaskOutput(await response.json(), "task output");
+}
+
 export interface PathKind {
   kind: "dir" | "file";
   path: string;

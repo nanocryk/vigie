@@ -82,6 +82,7 @@ import {
 } from "@/components/Explorer";
 import {
   changeExplorer,
+  fetchTaskOutput,
   openFileInLastFree,
   openFolderInLastFree,
   openSessionDiff,
@@ -1150,6 +1151,7 @@ export function SessionScreen({ client, id }: { client: Client; id: string }) {
     },
     [client, id],
   );
+  const readTaskOutput = useCallback((taskId: string) => fetchTaskOutput(id, taskId), [id]);
 
   // A stopped background task does not wake Claude. Stops made while it waits for
   // them are gathered for a while, then one message wakes it, on a warm cache only.
@@ -1550,7 +1552,9 @@ export function SessionScreen({ client, id }: { client: Client; id: string }) {
         background={viewing === null ? (view?.background ?? []) : []}
         onStopTask={stopBackground}
         toolTasks={transcript.toolTasks}
+        runningBackground={new Set((view?.background ?? []).map((task) => task.task_id))}
         onStopTool={stopTool}
+        readTaskOutput={readTaskOutput}
         bottomRequest={bottomRequest}
         end={viewing === null && !transcript.turnOpen && <RestartBanner session={view} />}
         panel={

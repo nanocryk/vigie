@@ -117,6 +117,7 @@ CLI 2.1.283, Windows, Max subscription, launched with the flags under Launch. Re
 - A foreground Bash call is a task too: `task_started` with `is_backgrounded: false`, `task_type: "local_bash"`, a few seconds after the permission answer.
 - `stop_task {task_id}` on a foreground Bash (spike `stoptool`) answers `{}`, emits `task_updated {status: "killed"}` and `task_notification`, and the tool returns `{is_error: true, content: "Exit code 137"}`. The turn goes on: the model reads the result and the notification, then ends with a `success` result.
 - A subagent's foreground Bash is a task with `owned_by_subagent: true`; `stop_task` on it kills only that command the same way, and the agent goes on to its final reply.
+- A Bash task's output goes to `<temp>/claude/<project folder>/<claude session id>/tasks/<task_id>.output` while it runs, foreground commands and subagents' included. The project folder's name varies (a slug of the cwd in the spike runs, a hash elsewhere), so the file is found by session and task id. A foreground command's file is gone after its end.
 - `stop_task` on a background Bash emits `background_tasks_changed`, `task_updated {status: "killed"}` and `task_notification`. No new turn started within 30 seconds.
 
 ### Subagents
