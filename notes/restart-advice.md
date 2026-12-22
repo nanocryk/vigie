@@ -4,6 +4,8 @@ A bar closing the discussion, shaped like the restart divider and absent while a
 
 Tapping the bar hides it on this device until the context shrinks below its size at the tap: a restart, a `/clear` or a compaction rebuilt it, while within one Claude session it only grows. The size is stored per discussion in `localStorage`.
 
+The `ctx` gauge shows the tokens used, over a bar of their share of the window. It turns orange while a restart is advised, the bar tapped away or not, and red from 80% of the autocompact threshold (of the window when the CLI gives none), when an automatic summary is near.
+
 ## What a restart drops
 
 A restart with `continue` seeds the fresh session with the last `SEED_EXCHANGES` exchanges, truncated, tool results left out. The fresh session then reads again the files those exchanges touched.

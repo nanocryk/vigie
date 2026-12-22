@@ -2,6 +2,7 @@ import type {
   CacheView,
   Confidence,
   ContextView,
+  RestartAdvice,
   SessionView,
   UsageSnapshot,
   WindowReport,
@@ -119,16 +120,14 @@ export function cacheGauge(
 
 export type ContextTone = "ok" | "high" | "full";
 
-/** A tone starts at a share of the window or at a token count, whichever comes first. */
-const HIGH_CONTEXT = { share: 0.5, tokens: 200_000 };
-const FULL_CONTEXT = { share: 0.7, tokens: 280_000 };
+/** Share of the autocompact threshold from which an automatic summary is near. */
+const FULL_SHARE = 0.8;
 
-export function contextTone(context: ContextView): ContextTone {
-  const reaches = ({ share, tokens }: typeof HIGH_CONTEXT) =>
-    context.used_tokens >= Math.min(share * context.max_tokens, tokens);
-  if (reaches(FULL_CONTEXT)) return "full";
-  if (reaches(HIGH_CONTEXT)) return "high";
-  return "ok";
+/** `high` while a restart is advised, `full` once the CLI is about to summarize. */
+export function contextTone(context: ContextView, advice: RestartAdvice | null): ContextTone {
+  const limit = context.autocompact_threshold ?? context.max_tokens;
+  if (context.used_tokens >= FULL_SHARE * limit) return "full";
+  return advice === null ? "ok" : "high";
 }
 
 /** `~8×`, one decimal under 10. */

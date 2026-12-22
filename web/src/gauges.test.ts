@@ -177,26 +177,27 @@ describe("cacheGauge", () => {
 });
 
 describe("contextTone", () => {
-  it("warns as the context fills", () => {
-    const tone = (used_tokens: number, max_tokens: number) =>
-      contextTone({
-        used_tokens,
-        max_tokens,
-        percentage: (used_tokens / max_tokens) * 100,
-        source: "estimate",
-        autocompact_threshold: null,
-        categories: [],
-      });
-    // A small window: 50% and 70% of it.
-    expect(tone(99_000, 200_000)).toBe("ok");
-    expect(tone(100_000, 200_000)).toBe("high");
-    expect(tone(139_000, 200_000)).toBe("high");
-    expect(tone(140_000, 200_000)).toBe("full");
-    // A large one: 200k and 280k tokens.
-    expect(tone(199_000, 1_000_000)).toBe("ok");
-    expect(tone(200_000, 1_000_000)).toBe("high");
-    expect(tone(279_000, 1_000_000)).toBe("high");
-    expect(tone(280_000, 1_000_000)).toBe("full");
+  const context = (used_tokens: number, autocompact_threshold: number | null) => ({
+    used_tokens,
+    max_tokens: 1_000_000,
+    percentage: used_tokens / 10_000,
+    source: "cli" as const,
+    autocompact_threshold,
+    categories: [],
+  });
+  const advice = { stale_share: 0.76, messages: 2, ratio: 2 };
+
+  it("is high only while a restart is advised", () => {
+    expect(contextTone(context(300_000, 900_000), null)).toBe("ok");
+    expect(contextTone(context(120_000, 900_000), advice)).toBe("high");
+  });
+
+  it("is full near the autocompact threshold, else near the window's end", () => {
+    expect(contextTone(context(719_000, 900_000), null)).toBe("ok");
+    expect(contextTone(context(720_000, 900_000), null)).toBe("full");
+    expect(contextTone(context(720_000, 900_000), advice)).toBe("full");
+    expect(contextTone(context(799_000, null), null)).toBe("ok");
+    expect(contextTone(context(800_000, null), null)).toBe("full");
   });
 });
 

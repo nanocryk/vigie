@@ -24,6 +24,7 @@ import type {
   CacheView,
   Confidence,
   ContextView,
+  RestartAdvice,
   SessionView,
   UsageSnapshot,
   WindowReport,
@@ -244,11 +245,17 @@ function AccountColumn({ usage, now }: { usage: UsageSnapshot | null; now: numbe
 }
 
 /** The tokens used, over a bar showing their share of the window. */
-function ContextRow({ context }: { context: ContextView | null }) {
+function ContextRow({
+  context,
+  advice,
+}: {
+  context: ContextView | null;
+  advice: RestartAdvice | null;
+}) {
   const percentage = useTweened(context?.percentage ?? 0);
   const used = useTweened(context?.used_tokens ?? 0);
   if (context === null) return <EmptyRow label="ctx" />;
-  const tone = contextTone(context);
+  const tone = contextTone(context, advice);
   return (
     <Row label="ctx">
       <div className={TRACK}>
@@ -317,7 +324,7 @@ export function SessionColumn({
   return (
     <div className="min-w-0">
       {agent === undefined ? (
-        <ContextRow context={session?.context ?? null} />
+        <ContextRow context={session?.context ?? null} advice={session?.restart_advice ?? null} />
       ) : (
         <AgentContextRow promptTokens={agent.promptTokens} />
       )}
