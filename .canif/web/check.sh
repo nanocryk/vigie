@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ---
 # description: Type-check the web app, then run its vitest suite; type errors or test failures, then totals
+# output: summary
 # args:
 #   filter:
 #     pattern: '[A-Za-z0-9_./-]+'

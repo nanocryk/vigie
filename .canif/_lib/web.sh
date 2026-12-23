@@ -1,17 +1,23 @@
-# Shared helpers for web scripts: run a tool in web/ with captured output, print compact summaries.
+# Shared helpers for web scripts with `output: summary`: the raw output of a tool run in web/ goes to
+# canif's log, the summaries are marked to be printed. A tool that fails without a summary needs
+# nothing here: canif prints its last lines.
 
-# Full output, for following a running command; kept when a step fails so it can be read back.
+# The tools' output, for the summaries to read.
 web_log=$(mktemp)
 web_code=0
-trap '[[ $web_code -eq 0 ]] && rm -f "$web_log"' EXIT
-echo "log: $(cygpath -m "$web_log" 2>/dev/null || echo "$web_log")"
+trap 'rm -f "$web_log"' EXIT
 export NO_COLOR=1
 cd "$CANIF_PROJECT/web"
 
-# Runs the command, appending its output to the log; sets web_code.
+# Marks the lines read on stdin, so canif prints them.
+show() {
+  sed "s/^/$CANIF_SHOW /"
+}
+
+# Runs the command, adding its output to web_log; sets web_code.
 web_capture() {
-  "$@" >>"$web_log" 2>&1
-  web_code=$?
+  "$@" 2>&1 | tee -a "$web_log"
+  web_code=${PIPESTATUS[0]}
 }
 
 # One line per type error, then a count.
@@ -19,13 +25,11 @@ typecheck() {
   web_capture npx tsc --noEmit --pretty false
   local errors
   errors=$(grep -cE '^[^ ].*\([0-9]+,[0-9]+\): error TS' "$web_log")
-  grep -E '^[^ ].*\([0-9]+,[0-9]+\): error TS' "$web_log"
+  grep -E '^[^ ].*\([0-9]+,[0-9]+\): error TS' "$web_log" | show
   if [[ $web_code -eq 0 ]]; then
-    echo "types clean"
-  elif [[ $errors -eq 0 ]]; then
-    tail -20 "$web_log"
-  else
-    echo "$errors type errors"
+    echo "$CANIF_SHOW types clean"
+  elif [[ $errors -gt 0 ]]; then
+    echo "$CANIF_SHOW $errors type errors"
   fi
 }
 
@@ -33,10 +37,6 @@ typecheck() {
 run_tests() {
   web_capture npx vitest run "$@"
   sed -n -E '/(Failed Tests|Failed Suites|Unhandled Error)/,/^ *Test Files /p' "$web_log" \
-    | grep -vE '^ *Test Files ' | cat -s | head -150
-  if grep -qE '^ *Test Files ' "$web_log"; then
-    grep -E '^ *(Test Files|Tests) ' "$web_log" | sed -E 's/^ +//'
-  else
-    tail -20 "$web_log"
-  fi
+    | grep -vE '^ *Test Files ' | cat -s | head -150 | show
+  grep -E '^ *(Test Files|Tests) ' "$web_log" | sed -E 's/^ +//' | show
 }

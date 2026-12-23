@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ---
 # description: Format the web app with prettier, or list unformatted files with --check; the changed or unformatted files, then a count
+# output: summary
 # args:
 #   check:
 #     type: flag
@@ -13,20 +14,16 @@ if [[ -n "${CANIF_CHECK:-}" ]]; then
   web_capture npx prettier --check --log-level warn .
   files=$(grep -E '^\[warn\] [^ ]+$' "$web_log" | sed -E 's/^\[warn\] //')
   if [[ $web_code -eq 0 ]]; then
-    echo "all formatted"
-  elif [[ -z "$files" ]]; then
-    tail -20 "$web_log"
-  else
-    echo "$files"
-    echo "$(echo "$files" | wc -l) unformatted files"
+    echo "$CANIF_SHOW all formatted"
+  elif [[ -n "$files" ]]; then
+    echo "$files" | show
+    echo "$CANIF_SHOW $(echo "$files" | wc -l) unformatted files"
   fi
 else
   web_capture npx prettier --write --list-different .
   if [[ $web_code -eq 0 ]]; then
-    cat "$web_log"
-    echo "$(grep -c . "$web_log") files changed"
-  else
-    tail -20 "$web_log"
+    show <"$web_log"
+    echo "$CANIF_SHOW $(grep -c . "$web_log") files changed"
   fi
 fi
 exit "$web_code"
