@@ -51,6 +51,19 @@ describe("parseServerMessage", () => {
     });
   });
 
+  it("reads the shell folder of a queued ask, null when absent", () => {
+    const ask = { event: "ask_queued", request_id: "r", tool_name: "Bash", tool_use_id: "t" };
+    const queued = (payload: unknown) =>
+      parseServerMessage(
+        { type: "event", session: "s", seq: 1, time: "t", kind: "host", payload },
+        "msg",
+      );
+    expect(queued({ ...ask, shell_cwd: "C:\\a" })).toMatchObject({
+      event: { payload: { shell_cwd: "C:\\a" } },
+    });
+    expect(queued(ask)).toMatchObject({ event: { payload: { shell_cwd: null } } });
+  });
+
   it("reads the offers of a queued ask, dropping an odd folder offer", () => {
     const ask = { event: "ask_queued", request_id: "r", tool_name: "Read", tool_use_id: "t" };
     const queued = (payload: unknown) =>

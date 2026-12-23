@@ -72,13 +72,16 @@ pub enum HostEvent {
         folder: Option<Box<FolderOffer>>,
         /// The file of a Read or edit-tool ask, which the allow can grant.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        file: Option<FileOffer>,
+        file: Option<Box<FileOffer>>,
         /// The plan an `ExitPlanMode` ask submits, when one was found.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         plan: Option<Box<PlanReview>>,
         /// A call starting agents or unattended work, which an answer can settle for the session.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fanout: Option<Box<FanoutOffer>>,
+        /// The folder a Bash command runs in, which a `cd` moves away from the session's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shell_cwd: Option<PathBuf>,
         /// Task id of the subagent asking; `None` for the main agent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent_id: Option<String>,
@@ -391,6 +394,7 @@ mod tests {
             file: None,
             plan: None,
             fanout: None,
+            shell_cwd: None,
             agent_id: None,
             deny_at: None,
         };

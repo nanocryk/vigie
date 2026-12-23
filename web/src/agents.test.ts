@@ -56,6 +56,7 @@ function ask(agentId: string | null): PendingAsk {
     plan: null,
     file: null,
     fanout: null,
+    shellCwd: null,
     agentId,
     denyAt: null,
   };

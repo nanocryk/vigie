@@ -270,6 +270,25 @@ function HistoryReadLine({ input }: { input: unknown }) {
   return <>{line}</>;
 }
 
+/** Where a command runs: green in the session folder and below it, red anywhere else. */
+function ShellFolder({ folder, cwd }: { folder: string; cwd: string | null }) {
+  const relative = relativePath(folder, cwd);
+  // `relativePath` leaves a path outside `cwd` unchanged.
+  const inside = relative !== folder;
+  const color =
+    cwd === null
+      ? "text-muted-foreground"
+      : inside
+        ? "text-swipe-accept-strong"
+        : "text-swipe-deny-strong";
+  return (
+    <p className={`text-xs voice-ui [overflow-wrap:anywhere] ${color}`}>
+      Runs in{" "}
+      <span className="voice-code">{revealHidden(relative === "." ? folder : relative)}</span>
+    </p>
+  );
+}
+
 /** Asks showing the text Claude wrote before the call: the command's explanation. */
 const CONTEXT_TOOLS: ReadonlySet<string> = new Set(["Bash"]);
 
@@ -321,6 +340,7 @@ function InputView({
           differently from what runs.
         </p>
       )}
+      {ask.shellCwd !== null && <ShellFolder folder={ask.shellCwd} cwd={cwd} />}
       {diff === null ? (
         <div className="max-h-[40dvh] overflow-y-auto rounded-[5px] border bg-background p-2 text-sm voice-code [overflow-wrap:anywhere] whitespace-pre-wrap">
           {ask.toolName === HISTORY_READ_TOOL ? (

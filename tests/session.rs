@@ -837,6 +837,60 @@ async fn agent_calls_ask_until_allowed_for_the_session() {
     harness.finish().await;
 }
 
+/// A Bash call the hook reports in another folder than the session's, the CLI's
+/// echo of the hook's answer, then the ask; and a Bash ask no hook came before.
+const SHELL_CWD_SCRIPT: &str = r#"
+{"t": 0, "dir": "in", "msg": {"type": "control_request", "request_id": "init", "request": {"subtype": "initialize"}}}
+{"t": 0, "dir": "out", "msg": {"type": "control_response", "response": {"subtype": "success", "request_id": "init", "response": {"account": {"apiProvider": "firstParty"}}}}}
+{"t": 0, "dir": "out", "msg": {"type": "control_request", "request_id": "cli-1", "request": {"subtype": "hook_callback", "callback_id": "vigie_shell_cwd", "tool_use_id": "t1", "input": {"hook_event_name": "PreToolUse", "cwd": "/work/other", "tool_name": "Bash", "tool_input": {"command": "make"}, "tool_use_id": "t1"}}}}
+{"t": 0, "dir": "in", "msg": {"type": "control_response", "response": {"subtype": "success", "request_id": "cli-1", "response": {}}}}
+{"t": 0, "dir": "out", "msg": {"type": "control_response", "response": {"subtype": "success", "request_id": "cli-1", "response": {}}}}
+{"t": 0, "dir": "out", "msg": {"type": "control_request", "request_id": "cli-2", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "make"}, "tool_use_id": "t1"}}}
+{"t": 0, "dir": "in", "msg": {"type": "control_response", "response": {"subtype": "success", "request_id": "cli-2", "response": {"behavior": "allow", "updatedInput": {"command": "make"}}}}}
+{"t": 0, "dir": "out", "msg": {"type": "control_request", "request_id": "cli-3", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"}, "tool_use_id": "t2"}}}
+{"t": 0, "dir": "in", "msg": {"type": "control_response", "response": {"subtype": "success", "request_id": "cli-3", "response": {"behavior": "allow", "updatedInput": {"command": "ls"}}}}}
+{"t": 0, "dir": "out", "msg": {"type": "result", "subtype": "success", "is_error": false, "result": "done", "duration_ms": 1, "duration_api_ms": 1, "num_turns": 1, "stop_reason": "end_turn", "total_cost_usd": 0, "usage": {}, "session_id": "s", "uuid": "r1"}}
+"#;
+
+#[tokio::test]
+async fn a_bash_ask_carries_the_shell_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shell_cwd.ndjson");
+    std::fs::write(&path, SHELL_CWD_SCRIPT.trim()).unwrap();
+    let mut harness = Harness::start(&path);
+    let mut lines = Vec::new();
+    for (ask, folder) in [("cli-2", Some("/work/other")), ("cli-3", None)] {
+        let queued = harness
+            .until(|event| match &event.body {
+                EventBody::Line(line) => {
+                    lines.push(line.raw.clone());
+                    None
+                }
+                EventBody::Host(HostEvent::AskQueued {
+                    request_id,
+                    shell_cwd,
+                    ..
+                }) => Some((request_id.clone(), shell_cwd.clone())),
+                EventBody::Host(_) => None,
+            })
+            .await;
+        assert_eq!(queued, (ask.to_owned(), folder.map(PathBuf::from)));
+        let allow = Answer::Allow {
+            updated_input: None,
+            accept_edits: false,
+            folder: None,
+            note: None,
+            always_for_file: false,
+            for_session: false,
+        };
+        harness.session.answer(ask, allow).await.unwrap();
+    }
+    assert_eq!(lines.len(), 3, "initialize and the two asks: {lines:#?}");
+    assert!(lines.iter().all(|line| !line.contains("cli-1")));
+    harness.until_result().await;
+    harness.finish().await;
+}
+
 /// A dangerous ask allowed with a note, which follows as a queued user message,
 /// then a safe ask allowed with a blank note, which sends nothing more.
 const NOTE_SCRIPT: &str = r#"
@@ -1140,7 +1194,7 @@ async fn a_file_granted_for_good_is_allowed_by_the_host() {
         {
             HostEvent::AskQueued {
                 request_id, file, ..
-            } => (request_id, file),
+            } => (request_id, file.map(|file| *file)),
             _ => unreachable!(),
         }
     }

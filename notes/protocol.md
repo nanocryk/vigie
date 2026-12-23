@@ -87,7 +87,7 @@ CLI 2.1.283, Windows, Max subscription, launched with the flags under Launch. Re
 ### Hooks
 
 - The host registers SDK hooks in `initialize`: `hooks: {PreToolUse: [{matcher: "<tool name>", hookCallbackIds: ["<id>"]}]}`. The CLI answers `initialize` with success. Older recordings lack the key, so the replay lists it in `LATER_HOST_KEYS`.
-- A firing comes as a control request `{subtype: "hook_callback", callback_id, input, tool_use_id}`; `input` holds `tool_name` and `tool_input`.
+- A firing comes as a control request `{subtype: "hook_callback", callback_id, input, tool_use_id}`; `input` holds `tool_name`, `tool_input` and, as in every hook, `cwd`: the shell's folder at that moment, which follows a `cd` from an earlier Bash call. `can_use_tool` has no folder, so vigie takes a Bash ask's from this hook.
 - The answer is a success response. `{}` lets the call go on as without the hook. `{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny" | "ask", permissionDecisionReason}}` decides it.
 - `ask` turns any tool call, one that never asks included, into a normal `can_use_tool` request with the same `tool_use_id`, even in Accept edits mode (tested with SendMessage). The host can match the two by `tool_use_id` to give the ask card its own context. vigie gates SendMessage to cold subagents this way.
 

@@ -480,6 +480,7 @@ describe("transcript from recordings", () => {
         file: null,
         plan: null,
         fanout: null,
+        shellCwd: null,
         agentId: null,
         denyAt: null,
       },
@@ -1370,10 +1371,12 @@ describe("subagents", () => {
         request_id: "r1",
         tool_name: "Bash",
         tool_use_id: "t8",
+        shell_cwd: "/work/other",
         agent_id: "a1",
         deny_at: "2026-09-30T12:04:00Z",
       }),
     ]);
+    expect(queued.asks.map((ask) => ask.shellCwd)).toEqual(["/work/other"]);
     expect(queued.asks.map((ask) => ask.denyAt)).toEqual([Date.parse("2026-09-30T12:04:00Z")]);
     const state = applyEvents(queued, [
       host(3, {

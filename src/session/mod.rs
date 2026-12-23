@@ -23,6 +23,7 @@ pub mod plan;
 pub mod scratch;
 pub mod seed;
 pub mod server_restart;
+mod shell_cwd;
 
 pub use activity::{Activity, ActivityTracker, LiveStatus};
 pub use events::{

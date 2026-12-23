@@ -362,6 +362,8 @@ export interface PendingAsk {
   plan: PlanReview | null;
   /** A call starting agents or unattended work, which the answer can settle for the session. */
   fanout: FanoutOffer | null;
+  /** The absolute folder a Bash command runs in; null when unknown. */
+  shellCwd: string | null;
   /** Task id of the subagent asking; null for the main agent. */
   agentId: string | null;
   /** When the server denies it if still unanswered, in ms since the epoch; subagent asks only. */
@@ -1151,6 +1153,7 @@ class Draft {
           file: event.file,
           plan: askPlan(event.tool_name, event.plan, request?.input),
           fanout: event.fanout,
+          shellCwd: event.shell_cwd,
           agentId: event.agent_id,
           denyAt: event.deny_at === null ? null : Date.parse(event.deny_at),
         });

@@ -1,7 +1,7 @@
 //! The task that owns a session's child: it relays commands to the child and
 //! turns the child's lines into events.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,6 +27,7 @@ use super::grant::{self, FileOffer, Granted, Steps};
 use super::handle::Config;
 use super::plan::PlanTracker;
 use super::server_restart::ServerRestart;
+use super::shell_cwd::{SHELL_CWD_HOOK, ShellCwds};
 use super::{advice, attachments, danger, mcp, seed};
 use crate::claude::child::{Child, Launch};
 use crate::claude::protocol::{
@@ -186,6 +187,9 @@ pub struct Actor {
     /// SendMessage calls to a cold agent the hook sent to an ask, by tool use id.
     cold_sends: HashMap<String, agents::ColdSend>,
     fanout: FanoutGate,
+    shell_cwds: ShellCwds,
+    /// Request ids of the answered shell folder hooks, until the CLI echoes the answer.
+    shell_cwd_answers: HashSet<String>,
     /// Files allowed with `always_for_file`; their later asks are answered here.
     file_grants: Vec<FileGrant>,
     steps: Steps,
@@ -241,6 +245,8 @@ impl Actor {
             wrapping_up: HashMap::new(),
             cold_sends: HashMap::new(),
             fanout: FanoutGate::default(),
+            shell_cwds: ShellCwds::default(),
+            shell_cwd_answers: HashSet::new(),
             file_grants: Vec::new(),
             steps: Steps::default(),
             uploads: config.uploads,
@@ -270,6 +276,7 @@ impl Actor {
                     .iter()
                     .map(|tool| (*tool, fanout::FANOUT_HOOK)),
             )
+            .chain(std::iter::once((tools::BASH, SHELL_CWD_HOOK)))
             .collect();
         let initialize = ControlRequest::new(
             request_id.clone(),
@@ -325,6 +332,11 @@ impl Actor {
             self.on_control_response(response);
             return;
         }
+        if let Some(line) = &parsed
+            && self.on_shell_cwd_line(line).await
+        {
+            return;
+        }
         if let Some(line) = &parsed {
             self.tracker.on_line(line);
             self.publish_status();
@@ -349,6 +361,38 @@ impl Actor {
             self.plans.on_line(parsed);
             self.steps.on_line(parsed);
             self.handle_line(parsed).await;
+        }
+    }
+
+    /// Handles a line of the shell folder hook: its request, or the CLI's echo of
+    /// the answer. They come with every Bash call, so they stay out of the events.
+    async fn on_shell_cwd_line(&mut self, line: &Inbound) -> bool {
+        match line {
+            Inbound::ControlRequest(request) => {
+                let CliRequest::HookCallback(hook) = &request.request else {
+                    return false;
+                };
+                if hook.callback_id != SHELL_CWD_HOOK {
+                    return false;
+                }
+                self.shell_cwds.record(hook);
+                self.shell_cwd_answers.insert(request.request_id.clone());
+                self.answer_hook(&request.request_id, HookOutput::default())
+                    .await;
+                true
+            }
+            Inbound::ControlResponse(response) => response
+                .request_id()
+                .is_some_and(|id| self.shell_cwd_answers.remove(id)),
+            _ => false,
+        }
+    }
+
+    async fn answer_hook(&mut self, request_id: &str, output: HookOutput) {
+        let response = ControlResponse::success(request_id.to_owned(), output)
+            .expect("hook output serializes");
+        if let Err(err) = self.write(Outbound::ControlResponse(response)).await {
+            tracing::warn!("answer hook_callback: {err:#}");
         }
     }
 
@@ -495,6 +539,7 @@ impl Actor {
                     fanout: fanout.clone(),
                 });
                 let fanout = fanout.map(Box::new);
+                let shell_cwd = self.shell_cwds.take(&ask.tool_use_id);
                 let danger = match self.cold_sends.remove(&ask.tool_use_id) {
                     Some(cold) => Danger::from_reasons(vec![cold.warning()]),
                     None => danger::classify(ask, &self.cwd),
@@ -506,9 +551,10 @@ impl Actor {
                     danger,
                     accept_edits: grant::offers_accept_edits(ask),
                     folder: grant::folder_offer(ask, dirs::home_dir().as_deref()).map(Box::new),
-                    file,
+                    file: file.map(Box::new),
                     plan,
                     fanout,
+                    shell_cwd,
                     agent_id,
                     deny_at,
                 });
@@ -559,11 +605,7 @@ impl Actor {
                     }
                     _ => HookOutput::default(),
                 };
-                let response = ControlResponse::success(request.request_id.clone(), output)
-                    .expect("hook output serializes");
-                if let Err(err) = self.write(Outbound::ControlResponse(response)).await {
-                    tracing::warn!("answer hook_callback: {err:#}");
-                }
+                self.answer_hook(&request.request_id, output).await;
             }
             CliRequest::Other(fields) => {
                 let subtype = fields

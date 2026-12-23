@@ -415,6 +415,8 @@ export type HostEvent =
       file: FileOffer | null;
       plan: PlanReview | null;
       fanout: FanoutOffer | null;
+      /** The absolute folder a Bash command runs in; null when unknown. */
+      shell_cwd: string | null;
       /** Task id of the subagent asking; null for the main agent. */
       agent_id: string | null;
       /** When the server denies it if still unanswered (RFC 3339); subagent asks only. */
@@ -1079,6 +1081,7 @@ export function parseHostEvent(raw: unknown): HostEvent {
         file: parseFileOffer(raw["file"]),
         plan: parsePlanReview(raw["plan"]),
         fanout: parseFanoutOffer(raw["fanout"]),
+        shell_cwd: text("shell_cwd"),
         agent_id: text("agent_id"),
         deny_at: text("deny_at"),
       };
