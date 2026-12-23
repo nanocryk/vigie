@@ -1,6 +1,6 @@
 ---
 name: pages
-description: Make any graphic content as static HTML and CSS, render it with headless Edge, and export it as PNG or PDF. Covers documents in standard paper formats (posters, flyers, invitations, cards, menus, family trees), images of any size (banners, social media visuals, wallpapers, illustrations), and screen pages up to complex interactive ones. Also the base guide on how to design graphic content. TRIGGER when the user asks for a page, poster, flyer, card, invitation, family tree, image, banner, visual, document to print, or a PNG / PDF of one; also before editing a `.html` page or resizing a photo in the project. SKIP for UI mockups of an app (`mockup`), charts (`dataviz`), and joke drawings (`amateur-paint`).
+description: Make any graphic content as static HTML and CSS, render it with headless Edge, and export it as PNG or PDF. Covers documents in standard paper formats (posters, flyers, invitations, cards, menus, family trees), images of any size (banners, social media visuals, wallpapers, illustrations), screen pages up to complex interactive ones, and UI mockups of an app. Also the base guide on how to design graphic content. TRIGGER when the user asks for a page, poster, flyer, card, invitation, family tree, image, banner, visual, document to print, or a PNG / PDF of one; for a UI mockup, a screen design, or a layout or style exploration; also before editing a `.html` page, anything under `mockups/`, or resizing a photo in the project. SKIP for building the real UI in the app's own stack, charts (`dataviz`), and joke drawings (`amateur-paint`).
 ---
 
 ## Folder layout
@@ -10,10 +10,26 @@ In the project folder:
 - `*.html` at the root, one per piece (`affiche.html`, `banniere.html`), CSS and JS inline or beside it (`affiche.css`, `arbre.js`).
 - `_shared/render.js`: the render helper, copied from this skill's folder (Read it, then Write it into the project) when the project has none. Every page loads it first in `<head>`: `<script src="_shared/render.js"></script>`.
 - `images/`: resized copies of the user's photos, made by `photo/resize`. Pages link `images/<name>.jpg`.
-- `renders/<page>/`: check renders, numbered (`001.png`, `002-2.png`). Yours, not the user's.
+- `renders/<page>/`, beside the page: check renders, numbered (`001.png`, `002-2.png`). Yours, not the user's.
 - `exports/`: the PNG and PDF handed to the user.
 
 Variants to compare are separate files (`affiche-a.html`, `affiche-b.html`), or one page behind a query key when they share most of the code (`theme=clair|sombre`).
+
+## UI mockups of an app
+
+In the app's project, everything goes under `mockups/`, ignored by git (add `/mockups/` to `.gitignore`), instead of the project root:
+
+- `mockups/<subject>.html`: one page per subject, named after what it shows (`retry-buttons`). Never a round, phase or date in a name.
+- `mockups/_shared/render.js`: the render helper.
+- `mockups/renders/<subject>/`: its renders.
+
+Working on one:
+
+- Same subject, even in another session: edit its page in place. The numbered renders keep the earlier attempts comparable.
+- Directions to compare: one page behind `variant=a|b`. Once the user picks one, remove the others.
+- A hover state (hovered element, open menu, tooltip) draws the mouse cursor at the hovered point.
+- A decision worth keeping goes in the project's `notes/`.
+- Subject built in the app: the app is the reference. Offer to delete the page and its renders.
 
 ## The three kinds of output
 
@@ -107,7 +123,7 @@ Whatever the style:
 
 From the project folder:
 
-- `canif auto page/render <page> --width <w> --height <h> [--scale <n>] [--query <k=v&...>] [--at <ms>] [--out exports]`: PNG. `<page>` without `.html` (`affiche`). Default `renders/<page>/<next>.png`; `--out exports` writes `exports/<page>.png`. Query values and `-t<ms>` join the file name.
+- `canif auto page/render <page> --width <w> --height <h> [--scale <n>] [--query <k=v&...>] [--at <ms>] [--out exports]`: PNG. `<page>` without `.html` (`affiche`, `mockups/retry-buttons`). Default `renders/<page>/<next>.png` beside the page; `--out exports` writes `exports/<page>.png`. Query values and `-t<ms>` join the file name.
 - `canif auto page/pdf <page>`: `exports/<page>.pdf`, paper size from `@page`, no browser header or footer.
 - `canif auto photo/resize <photo> [--name <name>] [--max <px>]`: `images/<name>.jpg`, longest side 2000 by default, turned upright. `--max 3000` for a photo covering a whole A3 sheet or more.
 

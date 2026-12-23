@@ -38,7 +38,7 @@
 #     choices: [renders, exports]
 #     optional: true
 #     default: renders
-#     help: renders/ for checks, exports/ for a PNG handed to the user
+#     help: renders/ beside the page for checks, exports/ for a PNG handed to the user
 # ---
 set -euo pipefail
 source "$CANIF_DIR/_lib/browser.sh"
@@ -51,10 +51,11 @@ if [[ -n "${CANIF_QUERY:-}" ]]; then
 fi
 suffix+=${CANIF_AT:+-t$CANIF_AT}
 
-# Check renders are numbered past the page folder's highest prefix, so a
-# batch reads as one range: renders/affiche/007-2.png. Exports keep one name.
+# Check renders land beside the page, numbered past its folder's highest
+# prefix so a batch reads as one range: cartes/invitation ->
+# cartes/renders/invitation/007-2.png. Exports keep one name.
 if [[ "$CANIF_OUT" == renders ]]; then
-  dir="$PWD/renders/$CANIF_PAGE"
+  dir="$(dirname "$PWD/$CANIF_PAGE")/renders/$(basename "$CANIF_PAGE")"
   mkdir -p "$dir"
   last=0
   for f in "$dir"/[0-9][0-9][0-9]*.png; do
