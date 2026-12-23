@@ -14,6 +14,8 @@ use crate::claude::tools::AGENT_TOOLS;
 pub const FANOUT_HOOK: &str = "vigie_fanout";
 /// Tools starting agents or unattended work.
 pub const GATED_TOOLS: [&str; 5] = ["Agent", "Task", "Workflow", "CronCreate", "ScheduleWakeup"];
+/// The CLI's built-in agent for reading web pages, its only tool; the main agent starts it freely.
+const WEB_FETCH_AGENT: &str = "web-fetch";
 
 /// What a gated call made from inside a subagent gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +110,9 @@ impl FanoutGate {
         if self.allowed.contains(&key) {
             return HookOutput::allow("Allowed by the user for this session");
         }
+        if key.agent_type.as_deref() == Some(WEB_FETCH_AGENT) {
+            return HookOutput::allow("Only reads web pages");
+        }
         if let Some(tool_use_id) = tool_use_id {
             let model = tool_input["model"].as_str().map(str::to_owned);
             self.asked
@@ -174,6 +179,19 @@ mod tests {
             Some("ask"),
             "another agent type asks"
         );
+    }
+
+    #[test]
+    fn the_web_fetch_agent_starts_without_an_ask() {
+        let mut gate = FanoutGate::default();
+        let output = gate.decide(&agent("web-fetch"), Some("t1"));
+        assert_eq!(decision(&output), Some("allow"));
+        assert_eq!(gate.take("t1"), None);
+
+        let mut nested = agent("web-fetch");
+        nested["agent_id"] = json!("a1");
+        let output = gate.decide(&nested, Some("t2"));
+        assert_eq!(decision(&output), Some("deny"));
     }
 
     #[test]
